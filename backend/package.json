@@ -7,10 +7,14 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "db:init": "wrangler d1 execute jshaw --remote --file=./migrations/0001_init.sql",
-    "db:init:local": "wrangler d1 execute jshaw --local --file=./migrations/0001_init.sql"
+    "db:migrate": "wrangler d1 migrations apply jshaw --remote",
+    "db:migrate:local": "wrangler d1 migrations apply jshaw --local"
   },
   "devDependencies": {
     "wrangler": "^4.129.0"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "@cloudflare/puppeteer": "^2.0.1"
   }
 }
