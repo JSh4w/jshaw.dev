@@ -1,11 +1,13 @@
 import { getUser, login, callback, logout } from "./auth.js";
-import { page, projectsPage, hostingPage, hostingSection, azurePage, azureSection, todoPage, calendarPage } from "./pages.js";
+import { page, projectsPage, hostingPage, hostingSection, azurePage, azureSection, paperPage, todoPage, calendarPage } from "./pages.js";
 import { listSites } from "./netlify.js";
 import { listServices } from "./render.js";
 import { listProjects } from "./vercel.js";
 import { listCloudflare } from "./cloudflare.js";
 import { listSupabase } from "./supabase.js";
 import { listAzure, listAzureProjects } from "./azure.js";
+import { connectGoogle, googleCallback, googleConnected } from "./google.js";
+import { runPaper, londonHour } from "./paper.js";
 
 // Hosting providers, keyed as in pages.js. Each loads from /hosting/<key>.
 const HOSTING = {
@@ -16,6 +18,9 @@ const HOSTING = {
   supabase: listSupabase,
   azure: listAzure
 };
+
+const html = (body) => new Response(body, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+const seeOther = (location) => new Response(null, { status: 303, headers: { Location: location } });
 
 export default {
   async fetch(request, env) {
@@ -36,6 +41,8 @@ export default {
       return hostingSection(provider, HOSTING[provider](env));
     }
 
+    if (path.startsWith("/paper")) return paperRoutes(request, env, path);
+
     switch (path) {
       case "/":
       case "/projects":
@@ -50,6 +57,12 @@ export default {
       case "/azure/projects":
         return azureSection(listAzureProjects(env));
 
+      case "/connect/google":
+        return connectGoogle(request, env);
+
+      case "/auth/google/callback":
+        return googleCallback(request, env);
+
       case "/todo":
         return todoPage();
 
@@ -59,5 +72,73 @@ export default {
       default:
         return page("Not found", null, "<h1>Not found</h1>", 404);
     }
+  },
+
+  // Cron runs at 05:30 and 06:30 UTC (see wrangler.toml); only the one that
+  // lands on 06:xx in London does anything, so it is 06:30 in GMT and BST.
+  async scheduled(controller, env, ctx) {
+    if (londonHour(new Date(controller.scheduledTime)) !== 6) return;
+    ctx.waitUntil(runPaper(env));
   }
 };
+
+// Forms post here. The session cookie is SameSite=Lax, so another site cannot
+// submit these forms as you.
+async function paperRoutes(request, env, path) {
+  const post = request.method === "POST";
+
+  if (path === "/paper" && !post) {
+    const [{ results: sections }, { results: issues }, google] = await Promise.all([
+      env.DB.prepare("SELECT * FROM paper_sections ORDER BY position, id").all(),
+      env.DB.prepare(`SELECT date, status, drive_id, error, html IS NOT NULL AS has_html
+        FROM paper_issues ORDER BY date DESC LIMIT 30`).all(),
+      googleConnected(env)
+    ]);
+    const message = new URL(request.url).searchParams.get("message");
+    return paperPage({ sections, issues, google, message });
+  }
+
+  if (path === "/paper/run" && post) {
+    try {
+      const result = await runPaper(env, { force: true });
+      return seeOther("/paper?message=" + encodeURIComponent(
+        result.note || `Today's issue is built${result.driveId ? " and in Drive" : ""}.`));
+    } catch (error) {
+      return seeOther("/paper?message=" + encodeURIComponent("Run failed: " + error.message));
+    }
+  }
+
+  const sectionId = path.match(/^\/paper\/sections\/(\d+|new)$/)?.[1];
+  if (sectionId && post) {
+    const form = await request.formData();
+    if (form.get("delete")) {
+      await env.DB.prepare("DELETE FROM paper_sections WHERE id = ?").bind(sectionId).run();
+      return seeOther("/paper");
+    }
+
+    const kind = form.get("kind") === "email" ? "email" : "web";
+    const fields = [
+      Number(form.get("position")) || 0,
+      kind,
+      String(form.get("title") || "").trim().slice(0, 80) || "Untitled",
+      String(form.get("prompt") || "").trim().slice(0, 2000),
+      Math.min(Math.max(Number(form.get("words")) || 150, 20), 1000)
+    ];
+    if (sectionId === "new") {
+      await env.DB.prepare("INSERT INTO paper_sections (position, kind, title, prompt, words) VALUES (?, ?, ?, ?, ?)")
+        .bind(...fields).run();
+    } else {
+      await env.DB.prepare("UPDATE paper_sections SET position = ?, kind = ?, title = ?, prompt = ?, words = ? WHERE id = ?")
+        .bind(...fields, sectionId).run();
+    }
+    return seeOther("/paper");
+  }
+
+  const date = path.match(/^\/paper\/issues\/(\d{4}-\d{2}-\d{2})$/)?.[1];
+  if (date) {
+    const issue = await env.DB.prepare("SELECT html FROM paper_issues WHERE date = ?").bind(date).first();
+    if (issue?.html) return html(issue.html);
+  }
+
+  return page("Not found", null, "<h1>Not found</h1>", 404);
+}
