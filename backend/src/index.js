@@ -116,19 +116,20 @@ async function paperRoutes(request, env, path) {
       return seeOther("/paper");
     }
 
-    const kind = form.get("kind") === "email" ? "email" : "web";
+    const kind = ["email", "tldr"].includes(form.get("kind")) ? form.get("kind") : "web";
     const fields = [
       Number(form.get("position")) || 0,
       kind,
       String(form.get("title") || "").trim().slice(0, 80) || "Untitled",
       String(form.get("prompt") || "").trim().slice(0, 2000),
-      Math.min(Math.max(Number(form.get("words")) || 150, 20), 1000)
+      Math.min(Math.max(Number(form.get("words")) || 150, 20), 1000),
+      Math.min(Math.max(Number(form.get("items")) || 4, 1), 10)
     ];
     if (sectionId === "new") {
-      await env.DB.prepare("INSERT INTO paper_sections (position, kind, title, prompt, words) VALUES (?, ?, ?, ?, ?)")
+      await env.DB.prepare("INSERT INTO paper_sections (position, kind, title, prompt, words, items) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(...fields).run();
     } else {
-      await env.DB.prepare("UPDATE paper_sections SET position = ?, kind = ?, title = ?, prompt = ?, words = ? WHERE id = ?")
+      await env.DB.prepare("UPDATE paper_sections SET position = ?, kind = ?, title = ?, prompt = ?, words = ?, items = ? WHERE id = ?")
         .bind(...fields, sectionId).run();
     }
     return seeOther("/paper");
