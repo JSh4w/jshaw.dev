@@ -7,7 +7,7 @@ import { listCloudflare } from "./cloudflare.js";
 import { listSupabase } from "./supabase.js";
 import { listAzure, listAzureProjects } from "./azure.js";
 import { connectGoogle, googleCallback, googleConnected } from "./google.js";
-import { runPaper, londonHour } from "./paper.js";
+import { runPaper, londonHour, printPdf } from "./paper.js";
 
 // Hosting providers, keyed as in pages.js. Each loads from /hosting/<key>.
 const HOSTING = {
@@ -90,19 +90,19 @@ async function paperRoutes(request, env, path) {
   if (path === "/paper" && !post) {
     const [{ results: sections }, { results: issues }, google] = await Promise.all([
       env.DB.prepare("SELECT * FROM paper_sections ORDER BY position, id").all(),
-      env.DB.prepare(`SELECT date, status, drive_id, error, html IS NOT NULL AS has_html
+      env.DB.prepare(`SELECT date, status, drive_id, error, cost_usd, html IS NOT NULL AS has_html
         FROM paper_issues ORDER BY date DESC LIMIT 30`).all(),
       googleConnected(env)
     ]);
     const message = new URL(request.url).searchParams.get("message");
-    return paperPage({ sections, issues, google, message });
+    return paperPage({ sections, issues, google, message, budget: env.PAPER_DAILY_BUDGET_USD || "1" });
   }
 
   if (path === "/paper/run" && post) {
     try {
       const result = await runPaper(env, { force: true });
       return seeOther("/paper?message=" + encodeURIComponent(
-        result.note || `Today's issue is built${result.driveId ? " and in Drive" : ""}.`));
+        `Today's issue is built ($${result.cost.toFixed(3)} today)${result.driveId ? " and in Drive" : ""}.`));
     } catch (error) {
       return seeOther("/paper?message=" + encodeURIComponent("Run failed: " + error.message));
     }
@@ -139,6 +139,24 @@ async function paperRoutes(request, env, path) {
   if (date) {
     const issue = await env.DB.prepare("SELECT html FROM paper_issues WHERE date = ?").bind(date).first();
     if (issue?.html) return html(issue.html);
+  }
+
+  // The PDF, printed when asked for. /paper/latest.pdf is the newest issue, so
+  // one bookmark in the tablet's browser always opens today's paper.
+  const pdfDate = path === "/paper/latest.pdf" ? "latest" : path.match(/^\/paper\/issues\/(\d{4}-\d{2}-\d{2})\.pdf$/)?.[1];
+  if (pdfDate) {
+    const issue = pdfDate === "latest"
+      ? await env.DB.prepare("SELECT date, html FROM paper_issues WHERE html IS NOT NULL ORDER BY date DESC LIMIT 1").first()
+      : await env.DB.prepare("SELECT date, html FROM paper_issues WHERE date = ?").bind(pdfDate).first();
+    if (issue?.html) {
+      return new Response(await printPdf(env, issue.html), {
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `inline; filename="The Morning ${issue.date}.pdf"`,
+          "Cache-Control": "private, max-age=300"
+        }
+      });
+    }
   }
 
   return page("Not found", null, "<h1>Not found</h1>", 404);

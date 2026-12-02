@@ -32,12 +32,15 @@ VERCEL_SLUG = "jsh4ws-projects"
 # The only GitHub account allowed to log in: JSh4w's permanent numeric id, from
 # https://api.github.com/users/JSh4w. Empty lets nobody in.
 GITHUB_USER_ID = "150249514"
-# The paper's page size: the tablet screen's physical width and height. Adjust
-# to the device, then check a printed issue on it.
+# The paper's page size: the Viwoods AiPaper Mini's screen, 8.2" at 1440 x 1920
+# (3:4 portrait), is 125 x 167 mm.
 PAPER_WIDTH = "125mm"
 PAPER_HEIGHT = "167mm"
-# The Google Drive folder issues are uploaded to. Point the tablet's Drive sync at it.
-PAPER_DRIVE_FOLDER = "Morning Paper"
+# The most the paper may spend on the Claude API in a day, in US dollars
+# (tokens plus web searches, every run that day included). About 80p.
+PAPER_DAILY_BUDGET_USD = "1.00"
+# Optional: also upload each issue to this Google Drive folder.
+# PAPER_DRIVE_FOLDER = "Morning Paper"
 
 # Secrets, set with `npx wrangler secret put <NAME>`:
 #   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET  from the GitHub OAuth app
