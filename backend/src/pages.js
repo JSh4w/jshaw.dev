@@ -7,6 +7,7 @@ const NAV = [
   { href: "/projects", label: "Projects" },
   { href: "/hosting", label: "Hosting" },
   { href: "/azure", label: "Azure" },
+  { href: "/paper", label: "Paper" },
   { href: "/todo", label: "To-do" },
   { href: "/calendar", label: "Calendar" }
 ];
@@ -100,6 +101,17 @@ function layout(title, current, body) {
   }
   input[type=search]:focus { outline: 1px solid var(--teal); border-color: var(--teal); }
   li[hidden] { display: none; }
+  form.section { border-top: 1px solid var(--rule); padding: 10px 0; display: grid; gap: 6px;
+                 grid-template-columns: 70px 1fr 90px 70px; align-items: start; }
+  form.section textarea { grid-column: 1 / -1; min-height: 3.6em; }
+  form.section .actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+  form input, form select, form textarea, form button {
+    font: inherit; font-size: 13px; color: inherit; background: transparent;
+    border: 1px solid var(--rule); border-radius: 3px; padding: 5px 8px;
+  }
+  form button { cursor: pointer; }
+  form button.primary { background: var(--teal); color: var(--bg); border-color: var(--teal); }
+  form.inline { display: inline; }
   @media (max-width: 600px) {
     body { display: block; }
     nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--rule); padding: 8px; }
@@ -284,6 +296,56 @@ function searchBox(placeholder) {
 function formatDate(value) {
   return new Date(value).toLocaleDateString("en-GB",
     { day: "numeric", month: "short", year: "numeric" });
+}
+
+// The morning paper: connection status, the template's sections (each its own
+// form), a "Run now" button, and past issues. Plain HTML forms, no script.
+export function paperPage({ sections, issues, google, message }) {
+  const kindSelect = (kind) => `<select name="kind">
+    <option value="web"${kind === "web" ? " selected" : ""}>Web</option>
+    <option value="email"${kind === "email" ? " selected" : ""}>Email</option>
+  </select>`;
+
+  const sectionForm = (section) => `
+    <form class="section" method="post" action="/paper/sections/${section ? section.id : "new"}">
+      <input name="position" type="number" value="${section ? section.position : sections.length + 1}" title="Order">
+      <input name="title" value="${escapeHtml(section?.title || "")}" placeholder="Section title" required>
+      ${kindSelect(section?.kind || "web")}
+      <input name="words" type="number" min="20" max="1000" value="${section?.words || 150}" title="Max words">
+      <textarea name="prompt" placeholder="What should this section cover?" required>${escapeHtml(section?.prompt || "")}</textarea>
+      <div class="actions">
+        <button>${section ? "Save" : "Add section"}</button>
+        ${section ? `<button name="delete" value="1">Delete</button>` : ""}
+      </div>
+    </form>`;
+
+  const issueRows = issues.map((issue) => `<li>
+    <span class="name">${escapeHtml(issue.date)}</span>
+    <span class="links">
+      ${issue.has_html ? `<a href="/paper/issues/${escapeHtml(issue.date)}">Read</a>` : ""}
+      ${issue.drive_id ? ext(`https://drive.google.com/file/d/${issue.drive_id}/view`, "PDF in Drive") : ""}
+    </span>
+    <span class="tech">${escapeHtml(detail(issue.status, issue.error))}</span>
+  </li>`).join("");
+
+  return page("Paper", "/paper", `
+    <h1>Morning paper</h1>
+    ${message ? `<p><span class="name">${escapeHtml(message)}</span></p>` : ""}
+    <p class="muted">Built at 06:30 London time and uploaded to Google Drive for the tablet to sync.
+      Web sections are researched by Claude Haiku with web search; email sections summarise the last day of Gmail.</p>
+    <p>${google
+      ? `Google connected · <a href="/connect/google">Reconnect</a>`
+      : `<a href="/connect/google">Connect Google</a> <span class="muted">(Gmail read-only and Drive) to enable email sections and delivery.</span>`}</p>
+    <form method="post" action="/paper/run" class="inline">
+      <button class="primary">Run now</button>
+      <span class="muted">Rebuilds today's issue and uploads it. Takes a minute or two.</span>
+    </form>
+    <h2>Sections</h2>
+    ${sections.map(sectionForm).join("")}
+    ${sectionForm(null)}
+    <h2>Issues</h2>
+    ${issues.length ? `<ul class="rows">${issueRows}</ul>` : `<p class="muted">None yet.</p>`}
+  `);
 }
 
 export function todoPage() {

@@ -27,6 +27,11 @@ code is written against web APIs (`fetch`, `crypto.subtle`).
 - `src/vercel.js` — calls the Vercel API for the same tab.
 - `src/cloudflare.js` — lists Cloudflare Workers and Pages projects for the same tab.
 - `src/supabase.js` — calls the Supabase Management API for the same tab.
+- `src/google.js` — the Google connection (Gmail read-only, Drive for files it
+  creates), reading recent mail, and uploading PDFs. Setup steps are in the file.
+- `src/paper.js` — the morning paper: fills each section with Claude Haiku,
+  lays it out for the e-ink tablet, prints it to PDF and uploads it to Drive.
+- `migrations/0002_paper.sql` — the paper's sections and issues, with a starter template.
 - `src/azure.js` — lists App Service, Functions, Static Web Apps and Container
   Apps through Azure Resource Graph, for the same tab, and the spend per resource
   group from Cost Management for the Azure tab. Setup steps are in the file.
@@ -39,6 +44,9 @@ code is written against web APIs (`fetch`, `crypto.subtle`).
 | `/hosting/<provider>` | One provider's rows, read live from its API. Cached in the browser for a minute. |
 | `/azure` | Azure spend this month and last, and each resource group with its resource count and cost. |
 | `/azure/projects` | The rows for that page, read live from Azure. Cached in the browser for ten minutes. |
+| `/paper` | The morning paper: edit sections, run now, past issues. |
+| `/paper/issues/<date>` | One issue as HTML. |
+| `/connect/google` | Connects Google; `/auth/google/callback` is where it returns. |
 | `/todo` | Placeholder until the list is stored in D1. |
 | `/calendar` | Placeholder until the calendar source is chosen. |
 | `/login` | Sends you to GitHub to sign in. |
@@ -81,6 +89,23 @@ SESSION_SECRET=...
 
 Uncomment the `[[routes]]` block in `wrangler.toml` once `app.jsh4w.dev` exists
 in Cloudflare DNS. Until then it deploys to a `workers.dev` subdomain.
+
+### Morning paper
+Built every day at 06:30 London time by the cron in `wrangler.toml`, then
+uploaded as a PDF to the Drive folder `PAPER_DRIVE_FOLDER`. Point the Viwoods
+tablet's Google Drive sync at that folder.
+
+One-time setup:
+```
+npm run db:paper                             # tables and a starter template
+npx wrangler secret put ANTHROPIC_API_KEY
+npx wrangler secret put GOOGLE_CLIENT_ID     # see the top of src/google.js
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+npm run deploy
+```
+Then open `/paper`, press "Connect Google", and "Run now" to test. Browser
+Rendering (the `[browser]` binding) must be available on the Cloudflare
+account. Set `PAPER_WIDTH` and `PAPER_HEIGHT` to the screen's physical size.
 
 ### Notes
 - The GitHub token is used once to read your account id, then discarded. The

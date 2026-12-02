@@ -1,6 +1,17 @@
 name = "jshaw-dev-backend"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
+# @cloudflare/puppeteer (the morning paper's PDF printing) needs Node.js APIs.
+compatibility_flags = ["nodejs_compat"]
+
+# The morning paper. Cron times are UTC: 05:30 is 06:30 in summer (BST), 06:30
+# is 06:30 in winter (GMT). The handler in index.js ignores whichever is not.
+[triggers]
+crons = ["30 5 * * *", "30 6 * * *"]
+
+# Browser Rendering, for printing the paper to PDF.
+[browser]
+binding = "BROWSER"
 
 # Serves the backend from app.jsh4w.dev once the domain is added to Cloudflare.
 # Comment this out until the DNS record exists, or the first deploy will fail.
@@ -21,7 +32,15 @@ VERCEL_SLUG = "jsh4ws-projects"
 # The only GitHub account allowed to log in: JSh4w's permanent numeric id, from
 # https://api.github.com/users/JSh4w. Empty lets nobody in.
 GITHUB_USER_ID = "150249514"
+# The paper's page size: the tablet screen's physical width and height. Adjust
+# to the device, then check a printed issue on it.
+PAPER_WIDTH = "125mm"
+PAPER_HEIGHT = "167mm"
+# The Google Drive folder issues are uploaded to. Point the tablet's Drive sync at it.
+PAPER_DRIVE_FOLDER = "Morning Paper"
 
 # Secrets, set with `npx wrangler secret put <NAME>`:
 #   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET  from the GitHub OAuth app
 #   SESSION_SECRET                          any long random string
+#   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  from Google Cloud (see src/google.js)
+#   ANTHROPIC_API_KEY                       from console.anthropic.com
