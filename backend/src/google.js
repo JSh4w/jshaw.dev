@@ -152,6 +152,32 @@ export async function recentEmails(env, limit = 40) {
   }));
 }
 
+// Whole messages matching a Gmail search, e.g. newsletters. Returns each one's
+// subject and its HTML body (or plain text when there is no HTML part).
+export async function fullEmails(env, query, limit = 5) {
+  const list = await google(env, "https://gmail.googleapis.com/gmail/v1/users/me/messages?" +
+    new URLSearchParams({ q: query, maxResults: String(limit) }));
+
+  return Promise.all((list.messages || []).map(async ({ id }) => {
+    const message = await google(env, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`);
+    const parts = flattenParts(message.payload);
+    const pick = (type) => parts.find((p) => p.mimeType === type && p.body?.data);
+    const part = pick("text/html") || pick("text/plain");
+    return {
+      subject: message.payload?.headers?.find((h) => h.name === "Subject")?.value || "",
+      html: part ? decodeBase64Url(part.body.data) : "",
+      isHtml: part?.mimeType === "text/html"
+    };
+  }));
+}
+
+const flattenParts = (part) => part ? [part, ...(part.parts || []).flatMap(flattenParts)] : [];
+
+function decodeBase64Url(data) {
+  const binary = atob(data.replace(/-/g, "+").replace(/_/g, "/"));
+  return new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
+}
+
 const decodeEntities = (text) => text
   .replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 

@@ -102,7 +102,7 @@ function layout(title, current, body) {
   input[type=search]:focus { outline: 1px solid var(--teal); border-color: var(--teal); }
   li[hidden] { display: none; }
   form.section { border-top: 1px solid var(--rule); padding: 10px 0; display: grid; gap: 6px;
-                 grid-template-columns: 70px 1fr 90px 70px; align-items: start; }
+                 grid-template-columns: 56px 1fr 80px 56px 64px; align-items: start; }
   form.section textarea { grid-column: 1 / -1; min-height: 3.6em; }
   form.section .actions { grid-column: 1 / -1; display: flex; gap: 8px; }
   form input, form select, form textarea, form button {
@@ -304,6 +304,7 @@ export function paperPage({ sections, issues, google, message }) {
   const kindSelect = (kind) => `<select name="kind">
     <option value="web"${kind === "web" ? " selected" : ""}>Web</option>
     <option value="email"${kind === "email" ? " selected" : ""}>Email</option>
+    <option value="tldr"${kind === "tldr" ? " selected" : ""}>TLDR</option>
   </select>`;
 
   const sectionForm = (section) => `
@@ -311,6 +312,7 @@ export function paperPage({ sections, issues, google, message }) {
       <input name="position" type="number" value="${section ? section.position : sections.length + 1}" title="Order">
       <input name="title" value="${escapeHtml(section?.title || "")}" placeholder="Section title" required>
       ${kindSelect(section?.kind || "web")}
+      <input name="items" type="number" min="1" max="10" value="${section?.items || 4}" title="Max items">
       <input name="words" type="number" min="20" max="1000" value="${section?.words || 150}" title="Max words">
       <textarea name="prompt" placeholder="What should this section cover?" required>${escapeHtml(section?.prompt || "")}</textarea>
       <div class="actions">
@@ -332,7 +334,9 @@ export function paperPage({ sections, issues, google, message }) {
     <h1>Morning paper</h1>
     ${message ? `<p><span class="name">${escapeHtml(message)}</span></p>` : ""}
     <p class="muted">Built at 06:30 London time and uploaded to Google Drive for the tablet to sync.
-      Web sections are researched by Claude Haiku with web search; email sections summarise the last day of Gmail.</p>
+      Web sections are researched by Claude Haiku with web search; email sections summarise the last day of Gmail;
+      TLDR sections pick stories from recent TLDR newsletters and print each in full at the back.
+      Each row: order, title, kind, max items, max words, then the brief.</p>
     <p>${google
       ? `Google connected · <a href="/connect/google">Reconnect</a>`
       : `<a href="/connect/google">Connect Google</a> <span class="muted">(Gmail read-only and Drive) to enable email sections and delivery.</span>`}</p>

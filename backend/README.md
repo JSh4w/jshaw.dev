@@ -31,7 +31,10 @@ code is written against web APIs (`fetch`, `crypto.subtle`).
   creates), reading recent mail, and uploading PDFs. Setup steps are in the file.
 - `src/paper.js` — the morning paper: fills each section with Claude Haiku,
   lays it out for the e-ink tablet, prints it to PDF and uploads it to Drive.
-- `migrations/0002_paper.sql` — the paper's sections and issues, with a starter template.
+- `src/articles.js` — for the TLDR section: unwraps TLDR's tracking links and
+  fetches an article's full text (plain fetch, then Browser Rendering).
+- `migrations/0002_paper.sql`, `0003_paper_kinds.sql` — the paper's sections
+  and issues, with a starter template. Run each once, in order.
 - `src/azure.js` — lists App Service, Functions, Static Web Apps and Container
   Apps through Azure Resource Graph, for the same tab, and the spend per resource
   group from Cost Management for the Azure tab. Setup steps are in the file.
@@ -103,7 +106,14 @@ npx wrangler secret put GOOGLE_CLIENT_ID     # see the top of src/google.js
 npx wrangler secret put GOOGLE_CLIENT_SECRET
 npm run deploy
 ```
-Then open `/paper`, press "Connect Google", and "Run now" to test. Browser
+Then open `/paper`, press "Connect Google", and "Run now" to test.
+
+Section kinds: **web** (Haiku with web search), **email** (last day of Gmail),
+**tldr** (picks stories from the last two days of TLDR newsletters in Gmail and
+prints each article in full at the back). Each run is told the last week's
+headlines per section, so stories are not repeated and the C++ course moves on.
+The PDF links throughout: contents to sections and articles, headlines to the
+original pages, and ↑ back to the contents. Browser
 Rendering (the `[browser]` binding) must be available on the Cloudflare
 account. Set `PAPER_WIDTH` and `PAPER_HEIGHT` to the screen's physical size.
 
