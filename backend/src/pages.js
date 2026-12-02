@@ -300,7 +300,7 @@ function formatDate(value) {
 
 // The morning paper: connection status, the template's sections (each its own
 // form), a "Run now" button, and past issues. Plain HTML forms, no script.
-export function paperPage({ sections, issues, google, message }) {
+export function paperPage({ sections, issues, google, message, budget }) {
   const kindSelect = (kind) => `<select name="kind">
     <option value="web"${kind === "web" ? " selected" : ""}>Web</option>
     <option value="email"${kind === "email" ? " selected" : ""}>Email</option>
@@ -324,22 +324,24 @@ export function paperPage({ sections, issues, google, message }) {
   const issueRows = issues.map((issue) => `<li>
     <span class="name">${escapeHtml(issue.date)}</span>
     <span class="links">
-      ${issue.has_html ? `<a href="/paper/issues/${escapeHtml(issue.date)}">Read</a>` : ""}
+      ${issue.has_html ? `<a href="/paper/issues/${escapeHtml(issue.date)}">Read</a>
+        <a href="/paper/issues/${escapeHtml(issue.date)}.pdf">PDF</a>` : ""}
       ${issue.drive_id ? ext(`https://drive.google.com/file/d/${issue.drive_id}/view`, "PDF in Drive") : ""}
     </span>
-    <span class="tech">${escapeHtml(detail(issue.status, issue.error))}</span>
+    <span class="tech">${escapeHtml(detail(issue.status, "$" + (issue.cost_usd || 0).toFixed(3), issue.error))}</span>
   </li>`).join("");
 
   return page("Paper", "/paper", `
     <h1>Morning paper</h1>
     ${message ? `<p><span class="name">${escapeHtml(message)}</span></p>` : ""}
-    <p class="muted">Built at 06:30 London time and uploaded to Google Drive for the tablet to sync.
+    <p class="muted">Built at 06:30 London time. Today's PDF is always at <a href="/paper/latest.pdf">/paper/latest.pdf</a>.
+      Claude usage is capped at $${escapeHtml(budget)} a day.
       Web sections are researched by Claude Haiku with web search; email sections summarise the last day of Gmail;
       TLDR sections pick stories from recent TLDR newsletters and print each in full at the back.
       Each row: order, title, kind, max items, max words, then the brief.</p>
     <p>${google
       ? `Google connected · <a href="/connect/google">Reconnect</a>`
-      : `<a href="/connect/google">Connect Google</a> <span class="muted">(Gmail read-only and Drive) to enable email sections and delivery.</span>`}</p>
+      : `<a href="/connect/google">Connect Google</a> <span class="muted">(Gmail read-only) to enable the email and TLDR sections.</span>`}</p>
     <form method="post" action="/paper/run" class="inline">
       <button class="primary">Run now</button>
       <span class="muted">Rebuilds today's issue and uploads it. Takes a minute or two.</span>

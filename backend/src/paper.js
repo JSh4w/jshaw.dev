@@ -1,6 +1,7 @@
 // The morning paper. Each section of the template is filled by Claude Haiku,
 // the result laid out as a small newspaper page, printed to PDF by Browser
-// Rendering, and uploaded to a Google Drive folder the Viwoods tablet syncs.
+// Rendering when /paper/latest.pdf is opened (optionally also uploaded to
+// Google Drive). Every Claude call is checked against a daily budget.
 //
 // Section kinds:
 //   web    Haiku researches the brief with web search
@@ -61,9 +62,58 @@ export const londonHour = (date = new Date()) => Number(london(date, { hour: "2-
 
 // --- Filling sections ------------------------------------------------------
 
-const client = (env) => {
+// --- Cost --------------------------------------------------------------------
+//
+// Claude Haiku 5.5 prices in US dollars: per million tokens, up to and over a
+// 100K-token prompt, and per web search. Update these if the prices change.
+const PRICE = {
+  input: 0.10, output: 0.50,
+  inputLong: 0.50, outputLong: 2.50,
+  search: 0.01
+};
+
+export function costOf(usage) {
+  const prompt = (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) +
+    (usage.cache_creation_input_tokens || 0);
+  const long = prompt > 100000;
+  return (prompt * (long ? PRICE.inputLong : PRICE.input) +
+    (usage.output_tokens || 0) * (long ? PRICE.outputLong : PRICE.output)) / 1e6 +
+    (usage.server_tool_use?.web_search_requests || 0) * PRICE.search;
+}
+
+// A day's spending limit, shared by every section running in parallel. Each
+// call first reserves its worst case (all its searches plus a large reply), so
+// sections running at once cannot overshoot together; the real cost replaces
+// the reservation when the call returns.
+class Budget {
+  constructor(limit, spent) {
+    this.limit = limit;
+    this.spent = spent;
+    this.reserved = 0;
+  }
+
+  async run(params, call) {
+    const searches = (params.tools || []).reduce((n, tool) => n + (tool.max_uses || 0), 0);
+    const worst = searches * PRICE.search + 0.03;
+    if (this.spent + this.reserved + worst > this.limit) {
+      throw new Error(`Daily budget of $${this.limit.toFixed(2)} reached ($${this.spent.toFixed(3)} spent).`);
+    }
+    this.reserved += worst;
+    try {
+      const message = await call();
+      this.spent += costOf(message.usage);
+      return message;
+    } finally {
+      this.reserved -= worst;
+    }
+  }
+}
+
+// The Anthropic client, wrapped so every messages.create goes through the budget.
+const client = (env, budget) => {
   if (!env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set.");
-  return new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const anthropic = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  return { messages: { create: (params) => budget.run(params, () => anthropic.messages.create(params)) } };
 };
 
 const textOf = (message) => message.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
@@ -127,12 +177,12 @@ async function fillWeb(anthropic, section, today, history) {
   // and wants the same conversation sent back to carry on.
   const urls = new Set();
   let message;
-  for (let turn = 0; turn < 3; turn++) {
+  for (let turn = 0; turn < 2; turn++) {
     message = await anthropic.messages.create({
       model: MODEL,
       max_tokens: 16000,
       system: SYSTEM,
-      tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 6,
+      tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 5,
         user_location: { type: "approximate", country: "GB", timezone: "Europe/London" } }],
       messages
     });
@@ -345,7 +395,7 @@ ${back}
 </html>`;
 }
 
-async function printPdf(env, html) {
+export async function printPdf(env, html) {
   if (!env.BROWSER) throw new Error("The BROWSER binding is missing from wrangler.toml.");
   const browser = await puppeteer.launch(env.BROWSER);
   try {
@@ -366,7 +416,7 @@ const now = () => Math.floor(Date.now() / 1000);
 // A section that fails prints its error in place; the rest still go out.
 export async function runPaper(env, { force = false } = {}) {
   const date = londonDate();
-  const existing = await env.DB.prepare("SELECT status, updated_at FROM paper_issues WHERE date = ?").bind(date).first();
+  const existing = await env.DB.prepare("SELECT status, updated_at, cost_usd FROM paper_issues WHERE date = ?").bind(date).first();
   const stale = existing?.status === "running" && existing.updated_at < now() - 20 * 60;
   if (!force && existing && existing.status !== "failed" && !stale) return { date, skipped: true };
 
@@ -375,9 +425,12 @@ export async function runPaper(env, { force = false } = {}) {
      ON CONFLICT(date) DO UPDATE SET status = 'running', error = NULL, updated_at = ?2`
   ).bind(date, now()).run();
 
+  // The day's limit covers every run that day, "Run now" presses included.
+  const budget = new Budget(Number(env.PAPER_DAILY_BUDGET_USD) || 1, existing?.cost_usd || 0);
+
   try {
     const { results } = await env.DB.prepare("SELECT * FROM paper_sections ORDER BY position, id").all();
-    const anthropic = client(env);
+    const anthropic = client(env, budget);
     const today = new Date(`${date}T12:00:00Z`).toDateString();
     const history = await recentHistory(env, date);
 
@@ -393,22 +446,21 @@ export async function runPaper(env, { force = false } = {}) {
     const content = JSON.stringify(sections.filter((s) => s.items).map(({ section, items }) => ({
       id: section.id, title: section.title, items: items.map(({ headline, url }) => ({ headline, url }))
     })));
+    // Optional: also upload to Google Drive, if PAPER_DRIVE_FOLDER is set.
+    // Otherwise the PDF is made when /paper/latest.pdf is opened.
     let driveId = null;
-    let note = null;
-    if (await googleConnected(env)) {
-      const pdf = await printPdf(env, html);
-      driveId = await uploadPdf(env, env.PAPER_DRIVE_FOLDER || "Morning Paper", `The Morning ${date}.pdf`, pdf);
-    } else {
-      note = "Google is not connected, so no PDF was sent.";
+    if (env.PAPER_DRIVE_FOLDER && await googleConnected(env)) {
+      driveId = await uploadPdf(env, env.PAPER_DRIVE_FOLDER, `The Morning ${date}.pdf`, await printPdf(env, html));
     }
 
     await env.DB.prepare(
-      "UPDATE paper_issues SET status = 'done', html = ?2, drive_id = ?3, error = ?4, updated_at = ?5, content = ?6 WHERE date = ?1"
-    ).bind(date, html, driveId, note, now(), content).run();
-    return { date, driveId, note };
+      `UPDATE paper_issues SET status = 'done', html = ?2, drive_id = ?3, error = NULL, updated_at = ?4,
+       content = ?5, cost_usd = ?6 WHERE date = ?1`
+    ).bind(date, html, driveId, now(), content, budget.spent).run();
+    return { date, driveId, cost: budget.spent };
   } catch (error) {
-    await env.DB.prepare("UPDATE paper_issues SET status = 'failed', error = ?2, updated_at = ?3 WHERE date = ?1")
-      .bind(date, error.message, now()).run();
+    await env.DB.prepare("UPDATE paper_issues SET status = 'failed', error = ?2, updated_at = ?3, cost_usd = ?4 WHERE date = ?1")
+      .bind(date, error.message, now(), budget.spent).run();
     throw error;
   }
 }
