@@ -108,7 +108,7 @@ One-time setup:
 npx wrangler secret put ANTHROPIC_API_KEY
 npx wrangler secret put GOOGLE_CLIENT_ID     # see the top of src/google.js
 npx wrangler secret put GOOGLE_CLIENT_SECRET
-npm run db:migrate                           # or let the GitHub Action do it
+npm run db:migrate                           # or via the Workers Builds deploy command
 npm run deploy
 ```
 Then open `/paper`, press "Connect Google", and "Run now" to test. Browser
@@ -129,11 +129,13 @@ searches at $0.01 each, and well under a cent for the email and TLDR sections.
 Each issue's cost is shown on `/paper`. Prices are in `PRICE` in `src/paper.js`.
 
 ### Deploying
-`.github/workflows/backend.yml` deploys on every push to `main` that touches
-`backend/`: it applies new migrations (`migrations/`, tracked by wrangler, so
-each runs once) and then deploys. It needs the repository secrets
-`CLOUDFLARE_API_TOKEN` (the "Edit Cloudflare Workers" template plus D1 Edit)
-and `CLOUDFLARE_ACCOUNT_ID`.
+Cloudflare Workers Builds deploys from this repo: `main` to production, other
+branches to preview URLs. To apply new migrations (`migrations/`, tracked by
+wrangler, so each runs once) on every deploy, set the deploy command under
+Workers → jshaw-dev-backend → Settings → Build to:
+```
+npx wrangler d1 migrations apply jshaw --remote && npx wrangler deploy
+```
 
 ### Notes
 - The GitHub token is used once to read your account id, then discarded. The
