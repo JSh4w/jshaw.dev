@@ -132,3 +132,36 @@ async function renderParagraphs(env, url) {
     await browser.close();
   }
 }
+
+// The picture a page offers for link previews (og:image, else twitter:image),
+// as an absolute https URL, or null. Only the <head> is read, so it is quick.
+export async function fetchImage(url) {
+  try {
+    const response = await fetch(url, {
+      headers: { "User-Agent": BROWSER_UA, Accept: "text/html", "Accept-Language": "en-GB,en;q=0.9" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok || !(response.headers.get("Content-Type") || "").includes("html")) return null;
+
+    const found = {};
+    const meta = {
+      element(el) {
+        const key = (el.getAttribute("property") || el.getAttribute("name") || "").toLowerCase();
+        const value = el.getAttribute("content");
+        if (value && ["og:image", "og:image:secure_url", "twitter:image", "twitter:image:src"].includes(key)) {
+          found[key] ??= value;
+        }
+      }
+    };
+    await new HTMLRewriter().on("head meta", meta).transform(response).arrayBuffer();
+
+    const raw = found["og:image:secure_url"] || found["og:image"] || found["twitter:image"] || found["twitter:image:src"];
+    if (!raw) return null;
+    const image = new URL(decodeEntities(raw), response.url);
+    if (image.protocol === "http:") image.protocol = "https:";
+    return image.protocol === "https:" ? image.href : null;
+  } catch {
+    return null;
+  }
+}
