@@ -41,9 +41,15 @@ PAPER_HEIGHT = "167mm"
 PAPER_DAILY_BUDGET_USD = "1.00"
 # Optional: also upload each issue to this Google Drive folder.
 # PAPER_DRIVE_FOLDER = "Morning Paper"
+# The Obsidian vault's GitHub backup, as owner/repo, and the notes shown on the
+# To-do tab, as comma-separated paths inside it. Empty leaves them unconnected.
+OBSIDIAN_REPO = ""
+OBSIDIAN_NOTES = "Thesis.md, Gant Chart.md"
 
 # Secrets, set with `npx wrangler secret put <NAME>`:
 #   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET  from the GitHub OAuth app
 #   SESSION_SECRET                          any long random string
 #   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  from Google Cloud (see src/google.js)
 #   ANTHROPIC_API_KEY                       from console.anthropic.com
+#   TODOIST_TOKEN                           from Todoist, Settings → Integrations → Developer
+#   OBSIDIAN_TOKEN                          GitHub token, read-only Contents on the vault repo

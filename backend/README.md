@@ -38,6 +38,7 @@ code is written against web APIs (`fetch`, `crypto.subtle`).
 - `src/azure.js` — lists App Service, Functions, Static Web Apps and Container
   Apps through Azure Resource Graph, for the same tab, and the spend per resource
   group from Cost Management for the Azure tab. Setup steps are in the file.
+- `src/todoist.js` — lists, adds and completes Todoist tasks for the To-do tab.
 
 ### Routes
 | Path | Purpose |
@@ -51,7 +52,9 @@ code is written against web APIs (`fetch`, `crypto.subtle`).
 | `/paper/issues/<date>` | One issue as HTML; add `.pdf` for the PDF. |
 | `/paper/latest.pdf` | The newest issue as a PDF. Bookmark this on the tablet. |
 | `/connect/google` | Connects Google; `/auth/google/callback` is where it returns. |
-| `/todo` | Placeholder until the list is stored in D1. |
+| `/todo` | Open Todoist tasks, soonest due first, with a box to add one. |
+| `/todo/tasks` | The rows for that page, read live from Todoist. Never cached. |
+| `/todo/add`, `/todo/<id>/complete` | Form posts that add or finish a task, then return to `/todo`. Refused unless sent from this site. |
 | `/calendar` | Placeholder until the calendar source is chosen. |
 | `/login` | Sends you to GitHub to sign in. |
 | `/auth/github/callback` | Where GitHub sends you back; sets the session. |

@@ -87,7 +87,7 @@ function layout(title, current, body) {
     margin-left: auto;
     text-align: right;
   }
-  input[type=search] {
+  input[type=search], input[type=text] {
     width: 100%;
     max-width: 280px;
     margin-bottom: 14px;
@@ -99,7 +99,7 @@ function layout(title, current, body) {
     border: 1px solid var(--rule);
     border-radius: 3px;
   }
-  input[type=search]:focus { outline: 1px solid var(--teal); border-color: var(--teal); }
+  input:focus { outline: 1px solid var(--teal); border-color: var(--teal); }
   li[hidden] { display: none; }
   form.section { border-top: 1px solid var(--rule); padding: 10px 0; display: grid; gap: 6px;
                  grid-template-columns: 56px 1fr 80px 56px 64px; align-items: start; }
@@ -112,6 +112,15 @@ function layout(title, current, body) {
   form button { cursor: pointer; }
   form button.primary { background: var(--teal); color: var(--bg); border-color: var(--teal); }
   form.inline { display: inline; }
+  .note { border-top: 1px solid var(--rule); padding-top: 6px; }
+  .note .anchor { display: none; }
+  .note img { max-width: 100%; }
+  .note pre { overflow-x: auto; }
+  pre.mermaid { background: #fff; color: #000; padding: 8px; border-radius: 3px; overflow-x: auto; }
+  textarea.code { display: block; width: 100%; min-height: 240px; margin: 8px 0; padding: 6px 9px;
+             font: 12px/1.5 ui-monospace, Menlo, monospace; color: inherit; background: transparent;
+             border: 1px solid var(--rule); border-radius: 3px; }
+  summary { cursor: pointer; font-size: 13px; color: var(--muted); }
   @media (max-width: 600px) {
     body { display: block; }
     nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--rule); padding: 8px; }
@@ -124,7 +133,8 @@ function layout(title, current, body) {
 <main>${body}</main>
 <script>
   // Filters rows in place, and fills each [data-src] block from its URL once
-  // the page is showing. The only script on the page.
+  // the page is showing. The only script on the page, bar Mermaid, which is
+  // fetched only when a block brings in a diagram to draw.
   var box = document.querySelector("input[type=search]");
   function filter() {
     var term = box ? box.value.trim().toLowerCase() : "";
@@ -136,9 +146,17 @@ function layout(title, current, body) {
   document.querySelectorAll("[data-src]").forEach(function (block) {
     fetch(block.dataset.src)
       .then(function (response) { if (!response.ok) throw new Error(); return response.text(); })
-      .then(function (html) { block.innerHTML = html; filter(); })
+      .then(function (html) { block.innerHTML = html; filter(); diagrams(); })
       .catch(function () { block.innerHTML = '<p class="muted">Could not load. Refresh to try again.</p>'; });
   });
+  var mermaid;
+  function diagrams() {
+    if (!document.querySelector("pre.mermaid:not([data-processed])")) return;
+    mermaid = mermaid || import("https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs")
+      .then(function (module) { module.default.initialize({ startOnLoad: false }); return module.default; });
+    mermaid.then(function (m) { return m.run({ querySelector: "pre.mermaid:not([data-processed])" }); })
+      .catch(function () {});
+  }
 </script>
 </body>
 </html>`;
@@ -354,12 +372,86 @@ export function paperPage({ sections, issues, google, message, budget }) {
   `);
 }
 
+// Todoist tasks. The list loads like a hosting section but is never cached,
+// since adding or finishing a task sends you straight back here.
 export function todoPage() {
-  return page("To-do", "/todo", `
-    <h1>To-do</h1>
-    <p class="muted">Nothing here yet. Items will be stored in D1 once the list
-    is wired up.</p>
-  `);
+  return page("To-do", "/todo", `<h1>To-do</h1>
+    <form class="inline" method="post" action="/todo/add"><input type="text" name="content"
+      placeholder="Add a task, e.g. pay rent friday p1" autocomplete="off" required>
+      <button>Add</button></form>
+    <div data-src="/todo/tasks"><p class="muted">Loading\u2026</p></div>
+    <div data-src="/todo/gantt"><p class="muted">Loading\u2026</p></div>
+    <div data-src="/todo/notes"><p class="muted">Loading\u2026</p></div>`);
+}
+
+export async function todoSection(list) {
+  let body;
+  try {
+    const tasks = await list;
+    body = tasks === null
+      ? `<p class="muted">Not connected. Copy your API token from
+        <a href="https://app.todoist.com/app/settings/integrations/developer">app.todoist.com</a>, then run
+        <code>npx wrangler secret put TODOIST_TOKEN</code>.</p>`
+      : tasks.length === 0
+        ? `<p class="muted">Nothing to do.</p>`
+        : `<ul class="rows">${tasks.map((task) => `<li>
+          <form class="inline" method="post" action="/todo/${encodeURIComponent(task.id)}/complete"><button>Done</button></form>
+          <span>${escapeHtml(task.content)}</span>
+          <span class="links">${ext(task.url, "Open")}</span>
+          <span class="tech">${escapeHtml(detail(
+            task.project,
+            task.due && "due " + formatDate(task.due.slice(0, 10)) + (task.due.length > 10 ? " " + task.due.slice(11, 16) : ""),
+            task.priority > 1 && "p" + (5 - task.priority)
+          ))}</span>
+        </li>`).join("")}</ul>`;
+  } catch (error) {
+    body = `<p class="muted">${escapeHtml(error.message)}</p>`;
+  }
+
+  return new Response(body, {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
+  });
+}
+
+// The Gantt chart, drawn by Mermaid in the browser, with its source to edit.
+export async function ganttSection(source) {
+  let body;
+  try {
+    const text = await source;
+    body = `<h2>Gantt chart</h2><pre class="mermaid">${escapeHtml(text)}</pre>
+      <details><summary>Edit chart</summary>
+        <form method="post" action="/todo/gantt" style="display:block">
+          <textarea class="code" name="source" spellcheck="false" required>${escapeHtml(text)}</textarea>
+          <button>Save</button>
+          <a class="muted" href="https://mermaid.js.org/syntax/gantt.html">Gantt syntax</a>
+        </form></details>`;
+  } catch (error) {
+    body = `<h2>Gantt chart</h2><p class="muted">${escapeHtml(error.message)}. Create the table with
+      <code>npx wrangler d1 execute jshaw --remote --file=./migrations/0006_charts.sql</code>.</p>`;
+  }
+
+  return new Response(body, {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
+  });
+}
+
+// The Obsidian notes, already rendered and sanitised by GitHub.
+export async function noteSection(notes) {
+  let body;
+  try {
+    const list = await notes;
+    body = list === null
+      ? `<p class="muted">Not connected. See the top of <code>src/obsidian.js</code> to push the vault
+        to GitHub, set <code>OBSIDIAN_REPO</code> and <code>OBSIDIAN_NOTES</code>, then run
+        <code>npx wrangler secret put OBSIDIAN_TOKEN</code>.</p>`
+      : list.map((note) => `<h2>${escapeHtml(note.name)}</h2><div class="note">${note.html}</div>`).join("");
+  } catch (error) {
+    body = `<p class="muted">${escapeHtml(error.message)}</p>`;
+  }
+
+  return new Response(body, {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
+  });
 }
 
 export function calendarPage() {
@@ -386,7 +478,7 @@ function attr(value) {
   return /^https?:\/\//i.test(url) ? escapeHtml(url) : "";
 }
 
-function escapeHtml(value) {
+export function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
