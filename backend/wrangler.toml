@@ -40,7 +40,7 @@ PAPER_HEIGHT = "167mm"
 # (tokens plus web searches, every run that day included). About 80p.
 PAPER_DAILY_BUDGET_USD = "1.00"
 # Optional: also upload each issue to this Google Drive folder.
-# PAPER_DRIVE_FOLDER = "Morning Paper"
+PAPER_DRIVE_FOLDER = "Morning Paper"
 # The Obsidian vault's GitHub backup, as owner/repo, and the notes shown on the
 # To-do tab, as comma-separated paths inside it. Empty leaves them unconnected.
 OBSIDIAN_REPO = ""
