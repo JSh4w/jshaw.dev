@@ -1,5 +1,5 @@
 import { getUser, login, callback, logout } from "./auth.js";
-import { page, projectsPage, hostingPage, hostingSection, azurePage, azureSection, paperPage, todoPage, calendarPage } from "./pages.js";
+import { page, deniedPage, escapeHtml, projectsPage, hostingPage, hostingSection, azurePage, azureSection, paperPage, todoPage, todoSection, ganttSection, noteSection, calendarPage } from "./pages.js";
 import { listSites } from "./netlify.js";
 import { listServices } from "./render.js";
 import { listProjects } from "./vercel.js";
@@ -8,6 +8,9 @@ import { listSupabase } from "./supabase.js";
 import { listAzure, listAzureProjects } from "./azure.js";
 import { connectGoogle, googleCallback, googleConnected } from "./google.js";
 import { runPaper, londonHour, printPdf } from "./paper.js";
+import { listTasks, addTask, completeTask } from "./todoist.js";
+import { readNotes } from "./obsidian.js";
+import { getGantt, saveGantt, MAX_LENGTH } from "./gantt.js";
 
 // Hosting providers, keyed as in pages.js. Each loads from /hosting/<key>.
 const HOSTING = {
@@ -35,6 +38,8 @@ export default {
     if (!(await getUser(request, env))) {
       return Response.redirect(new URL("/login", request.url).href, 302);
     }
+
+    if (request.method === "POST" && path.startsWith("/todo/")) return todoPost(request, env, path);
 
     const provider = path.match(/^\/hosting\/([a-z]+)$/)?.[1];
     if (provider && Object.hasOwn(HOSTING, provider)) {
@@ -65,6 +70,15 @@ export default {
 
       case "/todo":
         return todoPage();
+
+      case "/todo/tasks":
+        return todoSection(listTasks(env));
+
+      case "/todo/gantt":
+        return ganttSection(getGantt(env));
+
+      case "/todo/notes":
+        return noteSection(readNotes(env));
 
       case "/calendar":
         return calendarPage();
@@ -160,4 +174,33 @@ async function paperRoutes(request, env, path) {
   }
 
   return page("Not found", null, "<h1>Not found</h1>", 404);
+}
+
+// The To-do forms. The session cookie is SameSite=Lax, which already keeps it
+// off cross-site POSTs; checking Origin as well means a forged form is refused
+// even if that ever changes.
+async function todoPost(request, env, path) {
+  if (request.headers.get("Origin") !== new URL(request.url).origin) return deniedPage();
+
+  const id = path.match(/^\/todo\/([^/]+)\/complete$/)?.[1];
+  try {
+    if (path === "/todo/add") {
+      const text = String((await request.formData()).get("content") || "").trim();
+      if (text) await addTask(env, text);
+    } else if (path === "/todo/gantt") {
+      const source = String((await request.formData()).get("source") || "").trim();
+      if (source.length > MAX_LENGTH) return page("Bad request", "/todo", "<h1>Chart too long</h1>", 400);
+      if (source) await saveGantt(env, source);
+    } else if (id) {
+      // Ids go into the Todoist URL path, so only plain ids are let through.
+      if (!/^[0-9A-Za-z]{1,40}$/.test(id)) return page("Bad request", "/todo", "<h1>Bad task id</h1>", 400);
+      await completeTask(env, id);
+    } else {
+      return page("Not found", null, "<h1>Not found</h1>", 404);
+    }
+  } catch (error) {
+    return page("To-do", "/todo", `<h1>To-do</h1><p class="muted">${escapeHtml(error.message)}</p>
+      <p><a href="/todo">Back</a></p>`, 502);
+  }
+  return Response.redirect(new URL("/todo", request.url).href, 303);
 }
