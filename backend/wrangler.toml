@@ -39,6 +39,9 @@ PAPER_HEIGHT = "167mm"
 # The most the paper may spend on the Claude API in a day, in US dollars
 # (tokens plus web searches, every run that day included). About 80p.
 PAPER_DAILY_BUDGET_USD = "1.00"
+# The companion section reads "<this> YYYY-MM-DD.pdf" from Google Drive: the
+# PDF the 6:30 Claude scheduled task saves.
+PAPER_COMPANION_PDF = "The Daily Jonty"
 # Optional: also upload each issue to this Google Drive folder.
 PAPER_DRIVE_FOLDER = "Morning Paper"
 # The Obsidian vault's GitHub backup, as owner/repo, and the notes shown on the
