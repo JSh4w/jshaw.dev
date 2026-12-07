@@ -313,14 +313,15 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) =>
 const safeUrl = (url) => /^https?:\/\//i.test(url || "") ? escapeHtml(url) : "";
 
 // Sized to the tablet's screen (PAPER_WIDTH x PAPER_HEIGHT in wrangler.toml)
-// and laid out like a broadsheet: a blackletter masthead, two columns with a
-// rule between them, and each news section led by a full-width story with its
-// picture, printed in greyscale for the e-ink screen.
+// and set like a traditional British broadsheet: everything in a Times-style
+// serif (Tinos, drawn to Times New Roman's metrics, which Browser Rendering's
+// Chromium lacks), a capitals masthead between rules, tight bold headlines,
+// justified two-column text with a rule between the columns, and each news
+// section led by a full-width story with its picture, in greyscale for e-ink.
 // Everything links: the contents jumps to each section and full article,
 // headlines open the original, and each heading links back to the contents.
-const FONTS = "https://fonts.googleapis.com/css2?family=UnifrakturMaguntia" +
-  "&family=Playfair+Display:wght@700;900" +
-  "&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap";
+const FONTS = "https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap";
+const SERIF = `"Tinos", "Times New Roman", Times, serif`;
 
 export function renderPaper(env, date, sections) {
   const width = env.PAPER_WIDTH || "125mm";
@@ -397,58 +398,59 @@ export function renderPaper(env, date, sections) {
   @page { size: ${width} ${height}; margin: 6mm 6mm 7mm; }
   * { box-sizing: border-box; }
   html { background: #fff; color: #000; }
-  body { margin: 0 auto; max-width: ${width};
-         font: 9.5pt/1.34 "Source Serif 4", Georgia, "Times New Roman", serif; }
+  body { margin: 0 auto; max-width: ${width}; font: 9.5pt/1.3 ${SERIF};
+         font-kerning: normal; font-variant-numeric: oldstyle-nums; }
   @media screen { body { padding: 6mm; } }
   a { color: #000; text-decoration: none; }
 
+  /* Masthead: capitals between a thin rule and a thick-and-thin rule. */
   header { text-align: center; margin-bottom: 3mm; }
-  header h1 { font: 34pt/1 "UnifrakturMaguntia", "Old English Text MT", Georgia, serif; margin: 0 0 1.5mm; }
+  header h1 { font: 700 27pt/1 ${SERIF}; text-transform: uppercase; letter-spacing: 0.06em;
+              border-top: 0.5px solid #000; padding-top: 2mm; margin: 0 0 1.5mm; }
   .dateline { display: flex; justify-content: space-between; gap: 2mm;
-              border-top: 1.5px solid #000; border-bottom: 1.5px solid #000;
-              box-shadow: 0 2px 0 -1px #fff, 0 3px 0 -1px #000;
-              padding: 0.8mm 0; font: 600 6.5pt/1.2 "Source Serif 4", Georgia, serif;
-              text-transform: uppercase; letter-spacing: 0.12em; }
+              border-top: 2px solid #000; border-bottom: 0.5px solid #000;
+              padding: 0.7mm 0 0.6mm; font: italic 7pt/1.2 ${SERIF}; font-variant: small-caps;
+              letter-spacing: 0.06em; }
 
   nav { font-size: 8pt; line-height: 1.35; margin: 0 0 4mm; padding: 1.5mm 0;
         border-bottom: 0.5px solid #000; }
-  nav b { font: 900 7pt "Playfair Display", Georgia, serif; text-transform: uppercase; letter-spacing: 0.12em; }
+  nav b { font: 700 7.5pt ${SERIF}; font-variant: small-caps; letter-spacing: 0.08em; }
   nav ul { margin: 0; padding-left: 3mm; }
-  nav > ul { padding: 0; list-style: none; columns: 2; column-gap: 4mm; }
+  nav > ul { padding: 0; list-style: none; columns: 2; column-gap: 4mm; column-rule: 0.5px solid #000; }
   nav > ul > li { break-inside: avoid; margin: 0.4mm 0; }
-  nav > ul > li > a { font-weight: 600; }
-  nav ul ul { font-size: 7pt; font-style: italic; list-style: "– "; }
+  nav > ul > li > a { font-weight: 700; }
+  nav ul ul { font-size: 7.5pt; font-style: italic; list-style: "– "; }
 
+  /* Section flags: bold small capitals under a heavy rule. */
   section { margin-bottom: 4mm; }
-  h2 { font: 900 8pt/1.2 "Playfair Display", Georgia, serif; text-transform: uppercase; letter-spacing: 0.16em;
-       border-top: 2px solid #000; border-bottom: 0.5px solid #000; padding: 0.8mm 0; margin: 0 0 2mm;
+  h2 { font: 700 9pt/1.2 ${SERIF}; font-variant: small-caps; letter-spacing: 0.1em;
+       border-top: 2.5px solid #000; border-bottom: 0.5px solid #000; padding: 0.7mm 0; margin: 0 0 2mm;
        display: flex; justify-content: space-between; break-after: avoid; }
   .up { font-size: 9pt; padding: 0 1mm; }
 
   .cols { columns: 2; column-gap: 4mm; column-rule: 0.5px solid #000; }
   .item { break-inside: avoid; margin-bottom: 2.5mm; }
-  .cols .item + .item { border-top: 0.5px solid #999; padding-top: 2mm; }
-  h3 { font: 700 10.5pt/1.15 "Playfair Display", Georgia, serif; margin: 0 0 0.8mm; break-after: avoid; }
+  .cols .item + .item { padding-top: 1mm; }
+  h3 { font: 700 11pt/1.08 ${SERIF}; letter-spacing: -0.01em; margin: 0 0 1mm; break-after: avoid; }
   .lead { margin-bottom: 3mm; padding-bottom: 2.5mm; border-bottom: 0.5px solid #000; }
-  .lead h3 { font-size: 15pt; font-weight: 900; line-height: 1.08; margin-bottom: 1.2mm; }
-  .lead p { font-size: 10pt; }
+  .lead h3 { font-size: 18pt; line-height: 1.02; letter-spacing: -0.015em; margin-bottom: 1.5mm; }
+  .lead p { font-size: 10.5pt; line-height: 1.28; }
   figure { margin: 0 0 1.8mm; }
   figure img { display: block; width: 100%; max-height: 45mm; object-fit: cover;
                filter: grayscale(1) contrast(1.08); }
   p { margin: 0; text-align: justify; hyphens: auto; }
-  .cols p { text-align: left; }
-  .src { font-style: italic; font-size: 7.5pt; white-space: nowrap; }
+  .src { font-size: 7.5pt; font-variant: small-caps; letter-spacing: 0.04em; white-space: nowrap; }
   .more { font-size: 7.5pt; font-style: italic; margin-top: 0.8mm; text-align: left; }
   .error { font-style: italic; }
 
   .articles { break-before: page; }
   .full { margin-bottom: 6mm; }
   .full + .full { break-before: page; }
-  .full h3 { font-size: 15pt; font-weight: 900; line-height: 1.08; }
+  .full h3 { font-size: 18pt; line-height: 1.02; letter-spacing: -0.015em; }
   .full > .src { margin-bottom: 2mm; }
   .text p + p { text-indent: 3mm; }
-  .text p:first-child::first-letter { float: left; font: 900 27pt/0.8 "Playfair Display", Georgia, serif;
-                                      padding: 0.6mm 1mm 0 0; }
+  .text p:first-child::first-letter { float: left; font: 700 29pt/0.78 ${SERIF};
+                                      padding: 0.7mm 1mm 0 0; }
   .full > .more { margin-top: 2mm; }
 </style>
 </head>
