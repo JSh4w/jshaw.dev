@@ -32,7 +32,8 @@ code is written against web APIs (`fetch`, `crypto.subtle`).
 - `src/paper.js` — the morning paper: fills each section with Claude Haiku,
   lays it out for the e-ink tablet, prints it to PDF and uploads it to Drive.
 - `src/articles.js` — for the TLDR section: unwraps TLDR's tracking links and
-  fetches an article's full text (plain fetch, then Browser Rendering).
+  fetches an article's full text with Mozilla Readability (plain fetch, then
+  Browser Rendering for script-built pages).
 - `migrations/0002_paper.sql` to `0004_paper_cost.sql` — the paper's sections,
   issues and costs, with a starter template. Applied in order by `npm run db:migrate`.
 - `src/azure.js` — lists App Service, Functions, Static Web Apps and Container
