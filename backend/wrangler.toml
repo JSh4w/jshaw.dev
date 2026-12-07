@@ -65,3 +65,4 @@ OBSIDIAN_NOTES = "Thesis.md, Gant Chart.md"
 #   ANTHROPIC_API_KEY                       from console.anthropic.com
 #   TODOIST_TOKEN                           from Todoist, Settings → Integrations → Developer
 #   OBSIDIAN_TOKEN                          GitHub token, read-only Contents on the vault repo
+#   OBSIDIAN_PUSH_TOKEN                     any long random string, also pasted into the Obsidian plugin
