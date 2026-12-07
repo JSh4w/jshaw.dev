@@ -130,7 +130,7 @@ async function paperRoutes(request, env, path) {
       return seeOther("/paper");
     }
 
-    const kind = ["email", "tldr"].includes(form.get("kind")) ? form.get("kind") : "web";
+    const kind = ["email", "tldr", "companion"].includes(form.get("kind")) ? form.get("kind") : "web";
     const fields = [
       Number(form.get("position")) || 0,
       kind,

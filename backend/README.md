@@ -27,12 +27,14 @@ code is written against web APIs (`fetch`, `crypto.subtle`).
 - `src/vercel.js` — calls the Vercel API for the same tab.
 - `src/cloudflare.js` — lists Cloudflare Workers and Pages projects for the same tab.
 - `src/supabase.js` — calls the Supabase Management API for the same tab.
-- `src/google.js` — the Google connection (Gmail read-only, Drive for files it
-  creates), reading recent mail, and uploading PDFs. Setup steps are in the file.
+- `src/google.js` — the Google connection (Gmail and Drive, both
+  read-only, plus writing the files it creates), reading recent mail, finding
+  and downloading Drive files, and uploading PDFs. Setup steps are in the file.
 - `src/paper.js` — the morning paper: fills each section with Claude Haiku,
   lays it out for the e-ink tablet, prints it to PDF and uploads it to Drive.
 - `src/articles.js` — for the TLDR section: unwraps TLDR's tracking links and
-  fetches an article's full text (plain fetch, then Browser Rendering).
+  fetches an article's full text with Mozilla Readability (plain fetch, then
+  Browser Rendering for script-built pages).
 - `migrations/0002_paper.sql` to `0004_paper_cost.sql` — the paper's sections,
   issues and costs, with a starter template. Applied in order by `npm run db:migrate`.
 - `src/azure.js` — lists App Service, Functions, Static Web Apps and Container
@@ -119,7 +121,10 @@ Rendering (the `[browser]` binding) must be available on the Cloudflare account.
 
 Section kinds: **web** (Haiku with web search), **email** (last day of Gmail),
 **tldr** (picks stories from the last two days of TLDR newsletters in Gmail and
-prints each article in full at the back). Each run is told the last week's
+prints each article in full at the back), **companion** (reads today's
+"The Daily Jonty YYYY-MM-DD.pdf", saved to Drive by the 6:30 Claude scheduled
+task, and adds only what is useful and not already in this issue; it runs after
+the other sections so it knows what they covered). Each run is told the last week's
 headlines per section, so stories are not repeated and the C++ course moves on.
 The PDF links throughout: contents to sections and articles, headlines to the
 original pages, and ↑ back to the contents.
@@ -128,7 +133,7 @@ original pages, and ↑ back to the contents.
 (default $1.00, about 80p) before it is made, counting every run that day;
 once reached, the remaining sections print "Daily budget reached" instead. A
 normal issue costs roughly $0.30: about $0.06 per web section, mostly its web
-searches at $0.01 each, and well under a cent for the email and TLDR sections.
+searches at $0.01 each, and well under a cent for the email, TLDR and companion sections.
 Each issue's cost is shown on `/paper`. Prices are in `PRICE` in `src/paper.js`.
 
 ### Deploying

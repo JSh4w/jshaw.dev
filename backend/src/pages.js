@@ -323,6 +323,7 @@ export function paperPage({ sections, issues, google, message, budget }) {
     <option value="web"${kind === "web" ? " selected" : ""}>Web</option>
     <option value="email"${kind === "email" ? " selected" : ""}>Email</option>
     <option value="tldr"${kind === "tldr" ? " selected" : ""}>TLDR</option>
+    <option value="companion"${kind === "companion" ? " selected" : ""}>Daily Jonty PDF</option>
   </select>`;
 
   const sectionForm = (section) => `
@@ -355,11 +356,12 @@ export function paperPage({ sections, issues, google, message, budget }) {
     <p class="muted">Built at 07:00 London time. Today's PDF is always at <a href="/paper/latest.pdf">/paper/latest.pdf</a>.
       Claude usage is capped at $${escapeHtml(budget)} a day.
       Web sections are researched by Claude Haiku with web search; email sections summarise the last day of Gmail;
-      TLDR sections pick stories from recent TLDR newsletters and print each in full at the back.
+      TLDR sections pick stories from recent TLDR newsletters and print each in full at the back;
+      Daily Jonty PDF sections read the 6:30 paper's PDF from Google Drive and add only what this one missed.
       Each row: order, title, kind, max items, max words, then the brief.</p>
     <p>${google
       ? `Google connected · <a href="/connect/google">Reconnect</a>`
-      : `<a href="/connect/google">Connect Google</a> <span class="muted">(Gmail read-only) to enable the email and TLDR sections.</span>`}</p>
+      : `<a href="/connect/google">Connect Google</a> <span class="muted">(Gmail and Drive, read-only) to enable the email, TLDR and Daily Jonty sections.</span>`}</p>
     <form method="post" action="/paper/run" class="inline">
       <button class="primary">Run now</button>
       <span class="muted">Rebuilds today's issue and uploads it. Takes a minute or two.</span>
