@@ -11,7 +11,7 @@
 // Each run is told what the last week's issues covered, so nothing repeats
 // and the C++ course carries on from where it was.
 //
-// Runs from the cron in wrangler.toml at 06:30 London time, or from the
+// Runs from the cron in wrangler.toml at 07:00 London time, or from the
 // "Run now" button on /paper.
 //
 // Secrets: ANTHROPIC_API_KEY, plus the Google ones listed in google.js.
