@@ -318,11 +318,12 @@ function formatDate(value) {
 
 // The morning paper: connection status, the template's sections (each its own
 // form), a "Run now" button, and past issues. Plain HTML forms, no script.
-export function paperPage({ sections, issues, google, message, budget }) {
+export function paperPage({ sections, issues, google, notes, message, budget }) {
   const kindSelect = (kind) => `<select name="kind">
     <option value="web"${kind === "web" ? " selected" : ""}>Web</option>
     <option value="email"${kind === "email" ? " selected" : ""}>Email</option>
     <option value="tldr"${kind === "tldr" ? " selected" : ""}>TLDR</option>
+    <option value="course"${kind === "course" ? " selected" : ""}>Course (web + Obsidian notes)</option>
     <option value="companion"${kind === "companion" ? " selected" : ""}>Daily Jonty PDF</option>
   </select>`;
 
@@ -357,6 +358,8 @@ export function paperPage({ sections, issues, google, message, budget }) {
       Claude usage is capped at $${escapeHtml(budget)} a day.
       Web sections are researched by Claude Haiku with web search; email sections summarise the last day of Gmail;
       TLDR sections pick stories from recent TLDR newsletters and print each in full at the back;
+      Course sections are web sections that also read your latest Obsidian learning notes
+      (${notes?.count ? `${notes.count} stored, last sent ${escapeHtml(formatDate(notes.last * 1000))}` : "none sent yet; see obsidian-plugin/ in the repo"});
       Daily Jonty PDF sections read the 6:30 paper's PDF from Google Drive and add only what this one missed.
       Each row: order, title, kind, max items, max words, then the brief.</p>
     <p>${google

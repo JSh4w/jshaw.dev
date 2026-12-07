@@ -1,0 +1,9 @@
+{
+  "id": "jshaw-paper",
+  "name": "jshaw.dev paper",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "Sends the notes in your learning folder to the jshaw.dev morning paper, so its course follows what you study.",
+  "author": "JSh4w",
+  "isDesktopOnly": false
+}

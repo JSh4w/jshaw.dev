@@ -6,6 +6,7 @@ import { listProjects } from "./vercel.js";
 import { listCloudflare } from "./cloudflare.js";
 import { listSupabase } from "./supabase.js";
 import { listAzure, listAzureProjects } from "./azure.js";
+import { receiveNotes, notesStatus } from "./notes.js";
 import { connectGoogle, googleCallback, googleConnected } from "./google.js";
 import { runPaper, londonHour, printPdf } from "./paper.js";
 import { listTasks, addTask, completeTask } from "./todoist.js";
@@ -33,6 +34,8 @@ export default {
     if (path === "/login") return login(request, env);
     if (path === "/auth/github/callback") return callback(request, env);
     if (path === "/logout") return logout(env);
+    // The Obsidian plugin signs in with its own token (see notes.js).
+    if (path === "/api/obsidian/notes") return receiveNotes(request, env);
 
     // Everything else needs the owner's GitHub account to be signed in.
     if (!(await getUser(request, env))) {
@@ -102,14 +105,15 @@ async function paperRoutes(request, env, path) {
   const post = request.method === "POST";
 
   if (path === "/paper" && !post) {
-    const [{ results: sections }, { results: issues }, google] = await Promise.all([
+    const [{ results: sections }, { results: issues }, google, notes] = await Promise.all([
       env.DB.prepare("SELECT * FROM paper_sections ORDER BY position, id").all(),
       env.DB.prepare(`SELECT date, status, drive_id, error, cost_usd, html IS NOT NULL AS has_html
         FROM paper_issues ORDER BY date DESC LIMIT 30`).all(),
-      googleConnected(env)
+      googleConnected(env),
+      notesStatus(env).catch(() => null)
     ]);
     const message = new URL(request.url).searchParams.get("message");
-    return paperPage({ sections, issues, google, message, budget: env.PAPER_DAILY_BUDGET_USD || "1" });
+    return paperPage({ sections, issues, google, notes, message, budget: env.PAPER_DAILY_BUDGET_USD || "1" });
   }
 
   if (path === "/paper/run" && post) {
@@ -130,7 +134,7 @@ async function paperRoutes(request, env, path) {
       return seeOther("/paper");
     }
 
-    const kind = ["email", "tldr", "companion"].includes(form.get("kind")) ? form.get("kind") : "web";
+    const kind = ["email", "tldr", "companion", "course"].includes(form.get("kind")) ? form.get("kind") : "web";
     const fields = [
       Number(form.get("position")) || 0,
       kind,

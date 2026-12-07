@@ -119,7 +119,9 @@ npm run deploy
 Then open `/paper`, press "Connect Google", and "Run now" to test. Browser
 Rendering (the `[browser]` binding) must be available on the Cloudflare account.
 
-Section kinds: **web** (Haiku with web search), **email** (last day of Gmail),
+Section kinds: **web** (Haiku with web search), **course** (web, plus your
+latest learning notes from Obsidian, sent by the plugin in `obsidian-plugin/`
+and kept in D1 by `src/notes.js`), **email** (last day of Gmail),
 **tldr** (picks stories from the last two days of TLDR newsletters in Gmail and
 prints each article in full at the back), **companion** (reads today's
 "The Daily Jonty YYYY-MM-DD.pdf", saved to Drive by the 6:30 Claude scheduled
