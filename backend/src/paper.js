@@ -371,6 +371,22 @@ const safeUrl = (url) => /^https?:\/\//i.test(url || "") ? escapeHtml(url) : "";
 // section led by a full-width story with its picture, in greyscale for e-ink.
 // Everything links: the contents jumps to each section and full article,
 // headlines open the original, and each heading links back to the contents.
+// Type sizes below are drawn for 9.5pt body text. PAPER_FONT_SIZE (e.g. "11px"
+// or "9pt") rescales every size in proportion. The page is the screen's real
+// size, so these are real sizes on the tablet: 1pt = 1/72 inch, 1px = 0.75pt.
+const DESIGN_BODY_PT = 9.5;
+
+function bodyPoints(value) {
+  const match = String(value || "").trim().match(/^(\d+(?:\.\d+)?)\s*(pt|px)?$/i);
+  if (!match) return DESIGN_BODY_PT;
+  const n = Number(match[1]);
+  return (match[2] || "pt").toLowerCase() === "px" ? n * 0.75 : n;
+}
+
+// Rescales every "<n>pt" in the stylesheet.
+const scaleStyle = (html, factor) => html.replace(/<style>[\s\S]*?<\/style>/, (css) =>
+  css.replace(/(\d+(?:\.\d+)?)pt\b/g, (_, n) => `${+(Number(n) * factor).toFixed(2)}pt`));
+
 const FONTS = "https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap";
 const SERIF = `"Tinos", "Times New Roman", Times, serif`;
 
@@ -438,7 +454,7 @@ export function renderPaper(env, date, sections) {
         </div>`).join("")}
     </section>` : "";
 
-  return `<!doctype html>
+  return scaleStyle(`<!doctype html>
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
@@ -513,7 +529,7 @@ export function renderPaper(env, date, sections) {
 ${body}
 ${back}
 </body>
-</html>`;
+</html>`, bodyPoints(env.PAPER_FONT_SIZE) / DESIGN_BODY_PT);
 }
 
 // Waits for the fonts and pictures, but never longer than 25 seconds: a slow
