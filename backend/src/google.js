@@ -116,15 +116,26 @@ async function accessToken(env) {
 
   const now = Math.floor(Date.now() / 1000);
   if (row.access_token && row.expires_at > now + 60) return row.access_token;
+  if (fresh && fresh.expiresAt > now + 60) return fresh.token;
 
-  const tokens = await tokenRequest(env, { grant_type: "refresh_token", refresh_token: row.refresh_token });
-  await env.DB.prepare(
-    "UPDATE oauth_tokens SET access_token = ?1, expires_at = ?2, updated_at = ?3 WHERE provider = 'google'"
-  ).bind(tokens.access_token, now + tokens.expires_in, now).run();
-  return tokens.access_token;
+  // Sections running at once share one refresh rather than each making their own.
+  refreshing ||= (async () => {
+    env.requests?.take();
+    const tokens = await tokenRequest(env, { grant_type: "refresh_token", refresh_token: row.refresh_token });
+    await env.DB.prepare(
+      "UPDATE oauth_tokens SET access_token = ?1, expires_at = ?2, updated_at = ?3 WHERE provider = 'google'"
+    ).bind(tokens.access_token, now + tokens.expires_in, now).run();
+    fresh = { token: tokens.access_token, expiresAt: now + tokens.expires_in };
+    return tokens.access_token;
+  })().finally(() => { refreshing = null; });
+  return refreshing;
 }
 
+let refreshing = null;
+let fresh = null; // the last token minted here, in case the row read above is stale
+
 async function google(env, url, init = {}) {
+  env.requests?.take();
   const response = await fetch(url, {
     ...init,
     headers: { ...init.headers, Authorization: `Bearer ${await accessToken(env)}` }
@@ -141,9 +152,9 @@ export async function recentEmails(env, limit = 40) {
   const list = await google(env, "https://gmail.googleapis.com/gmail/v1/users/me/messages?" +
     new URLSearchParams({ q: "in:inbox newer_than:1d -category:promotions -category:social", maxResults: String(limit) }));
 
-  return Promise.all((list.messages || []).map(async ({ id }) => {
-    const message = await google(env, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?` +
-      "format=metadata&metadataHeaders=From&metadataHeaders=Subject");
+  const messages = await gmailBatch(env, (list.messages || []).map(({ id }) =>
+    `/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`));
+  return messages.filter(Boolean).map((message) => {
     const header = (name) => message.payload?.headers?.find((h) => h.name === name)?.value || "";
     return {
       from: header("From"),
@@ -151,7 +162,7 @@ export async function recentEmails(env, limit = 40) {
       snippet: decodeEntities(message.snippet || ""),
       unread: (message.labelIds || []).includes("UNREAD")
     };
-  }));
+  });
 }
 
 // Whole messages matching a Gmail search, e.g. newsletters. Returns each one's
@@ -160,8 +171,9 @@ export async function fullEmails(env, query, limit = 5) {
   const list = await google(env, "https://gmail.googleapis.com/gmail/v1/users/me/messages?" +
     new URLSearchParams({ q: query, maxResults: String(limit) }));
 
-  return Promise.all((list.messages || []).map(async ({ id }) => {
-    const message = await google(env, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`);
+  const messages = await gmailBatch(env, (list.messages || []).map(({ id }) =>
+    `/gmail/v1/users/me/messages/${id}?format=full`));
+  return messages.filter(Boolean).map((message) => {
     const parts = flattenParts(message.payload);
     const pick = (type) => parts.find((p) => p.mimeType === type && p.body?.data);
     const part = pick("text/html") || pick("text/plain");
@@ -170,7 +182,44 @@ export async function fullEmails(env, query, limit = 5) {
       html: part ? decodeBase64Url(part.body.data) : "",
       isHtml: part?.mimeType === "text/html"
     };
-  }));
+  });
+}
+
+// Several Gmail API GETs in one request (Google's batch endpoint), so a day's
+// mail costs one request instead of one per message. The Workers free plan
+// allows 50 requests per run. Returns each response's JSON in order, or null
+// for any that failed.
+async function gmailBatch(env, paths) {
+  if (!paths.length) return [];
+  const boundary = "batch" + crypto.randomUUID().replace(/-/g, "");
+  const body = paths.map((path, i) =>
+    `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <item${i}>\r\n\r\nGET ${path}\r\n\r\n`
+  ).join("") + `--${boundary}--\r\n`;
+
+  env.requests?.take();
+  const response = await fetch("https://www.googleapis.com/batch/gmail/v1", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await accessToken(env)}`, "Content-Type": `multipart/mixed; boundary=${boundary}` },
+    body
+  });
+  if (!response.ok) throw new Error(`Google request failed: ${response.status} ${await response.text()}`);
+  return parseBatch(response.headers.get("Content-Type") || "", await response.text(), paths.length);
+}
+
+// Splits a multipart/mixed batch reply into its parts' JSON bodies, placed by
+// their Content-ID (response-item<n>). Exported for testing.
+export function parseBatch(contentType, text, count) {
+  const boundary = contentType.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+  const results = new Array(count).fill(null);
+  if (!boundary) return results;
+  for (const part of text.split(`--${boundary[1] || boundary[2]}`)) {
+    const index = Number(part.match(/Content-ID:\s*<?response-item(\d+)>?/i)?.[1] ?? NaN);
+    if (!(index >= 0 && index < count) || part.match(/HTTP\/[\d.]+ (\d{3})/)?.[1] !== "200") continue;
+    const start = part.indexOf("{");
+    const end = part.lastIndexOf("}");
+    try { results[index] = JSON.parse(part.slice(start, end + 1)); } catch { /* leave null */ }
+  }
+  return results;
 }
 
 const flattenParts = (part) => part ? [part, ...(part.parts || []).flatMap(flattenParts)] : [];
@@ -195,6 +244,7 @@ export async function findDriveFile(env, name) {
 
 // A Drive file's bytes.
 export async function downloadDriveFile(env, id) {
+  env.requests?.take();
   const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`, {
     headers: { Authorization: `Bearer ${await accessToken(env)}` }
   });
