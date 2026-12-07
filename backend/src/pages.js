@@ -352,7 +352,7 @@ export function paperPage({ sections, issues, google, message, budget }) {
   return page("Paper", "/paper", `
     <h1>Morning paper</h1>
     ${message ? `<p><span class="name">${escapeHtml(message)}</span></p>` : ""}
-    <p class="muted">Built at 06:30 London time. Today's PDF is always at <a href="/paper/latest.pdf">/paper/latest.pdf</a>.
+    <p class="muted">Built at 07:00 London time. Today's PDF is always at <a href="/paper/latest.pdf">/paper/latest.pdf</a>.
       Claude usage is capped at $${escapeHtml(budget)} a day.
       Web sections are researched by Claude Haiku with web search; email sections summarise the last day of Gmail;
       TLDR sections pick stories from recent TLDR newsletters and print each in full at the back.
