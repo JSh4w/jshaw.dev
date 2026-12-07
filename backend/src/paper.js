@@ -8,6 +8,9 @@
 //   email  Haiku summarises the last day of Gmail
 //   tldr   Haiku picks stories from recent TLDR newsletters in Gmail, and each
 //          story's full text is fetched and printed at the back
+//   companion  Haiku reads today's PDF from another paper in Google Drive (the
+//          6:30 "Daily Jonty", named by PAPER_COMPANION_PDF) and prints only
+//          what is useful and not already in this issue. Filled last.
 // Each run is told what the last week's issues covered, so nothing repeats
 // and the C++ course carries on from where it was.
 //
@@ -18,7 +21,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import puppeteer from "@cloudflare/puppeteer";
-import { recentEmails, fullEmails, uploadPdf, googleConnected } from "./google.js";
+import { recentEmails, fullEmails, uploadPdf, googleConnected, findDriveFile, downloadDriveFile } from "./google.js";
 import { newsletterText, unwrapLink, fetchArticle, fetchImage } from "./articles.js";
 
 const MODEL = "claude-haiku-5-5";
@@ -266,6 +269,54 @@ async function fillTldr(anthropic, section, env, history) {
   })));
 }
 
+// Link targets in a PDF. Chromium writes each link as an uncompressed
+// /URI (...) entry, with ( ) and \ escaped by a backslash.
+export function pdfLinks(bytes) {
+  const raw = new TextDecoder("latin1").decode(bytes);
+  const links = new Set();
+  for (const [, uri] of raw.matchAll(/\/URI\s*\(((?:\\.|[^\\)])*)\)/g)) {
+    const url = uri.replace(/\\([()\\])/g, "$1");
+    if (/^https?:\/\//i.test(url)) links.add(url);
+  }
+  return links;
+}
+
+const MAX_PDF_BYTES = 15 * 1024 * 1024;
+
+// Companion: today's PDF of another paper, from Drive. Haiku is told what this
+// issue already says and keeps only what is genuinely useful and missing. An
+// item's link is the original story if the PDF links to it, else the PDF.
+async function fillCompanion(anthropic, section, env, date, covered) {
+  const name = `${env.PAPER_COMPANION_PDF || "The Daily Jonty"} ${date}.pdf`;
+  const file = await findDriveFile(env, name);
+  if (!file) return [{ headline: "Not in yet", body: `"${name}" was not in Google Drive when this issue was built.`, source: "", url: "" }];
+  if (Number(file.size) > MAX_PDF_BYTES) throw new Error(`"${name}" is too large to read.`);
+
+  const bytes = await downloadDriveFile(env, file.id);
+  const links = pdfLinks(bytes);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+
+  const { items } = await structured(anthropic, ITEMS_SCHEMA, [
+    { type: "document", source: { type: "base64", media_type: "application/pdf", data: btoa(binary) } },
+    { type: "text", text:
+      `The PDF above is "${name}", another morning paper made for me today.\n` +
+      `Section: ${section.title}\nBrief: ${section.prompt}\n\n` +
+      `My own paper already covers the stories below. Leave out anything they cover, even in other words, ` +
+      `and anything that is not genuinely useful. Returning no items is fine. ` +
+      `Write at most ${section.items} items and ${section.words} words in total, in your own words. ` +
+      `Give each item the URL of the original story as the PDF links it, or "" if you cannot tell.\n\n` +
+      `Already in my paper:\n${covered.map((h) => `- ${h}`).join("\n") || "(nothing)"}` }
+  ]);
+  if (!items.length) return [{ headline: "Nothing to add", body: `Everything useful in "${name}" is already in this issue.`, source: "", url: "" }];
+  const pdfUrl = file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`;
+  return items.map((item) => ({
+    ...item,
+    source: item.source || env.PAPER_COMPANION_PDF || "The Daily Jonty",
+    url: links.has(item.url) ? item.url : pdfUrl
+  }));
+}
+
 function fillSection(env, anthropic, section, today, history) {
   if (section.kind === "email") return fillEmail(anthropic, section, env, history);
   if (section.kind === "tldr") return fillTldr(anthropic, section, env, history);
@@ -277,7 +328,7 @@ function fillSection(env, anthropic, section, today, history) {
 // the top so it leads. Email sections have no pages to look at, so get none.
 async function addImages(sections) {
   await Promise.all(sections.map(async ({ section, items }) => {
-    if (!items?.length || section.kind === "email") return;
+    if (!items?.length || section.kind === "email" || section.kind === "companion") return;
     const candidates = items.filter((item) => /^https:\/\//i.test(item.url || "")).slice(0, 3);
     const images = await Promise.all(candidates.map((item) => fetchImage(item.url)));
     const index = images.findIndex(Boolean);
@@ -514,13 +565,22 @@ export async function runPaper(env, { force = false } = {}) {
     const today = new Date(`${date}T12:00:00Z`).toDateString();
     const history = await recentHistory(env, date);
 
-    const sections = await Promise.all(results.map(async (section) => {
+    const fill = async (section, run) => {
       try {
-        return { section, items: await fillSection(env, anthropic, section, today, history.get(section.id) || []) };
+        return { section, items: await run() };
       } catch (error) {
         return { section, error: error.message };
       }
-    }));
+    };
+    // Companion sections go last, once the rest is known, so they only add
+    // what the others missed.
+    const isCompanion = (section) => section.kind === "companion";
+    const filled = await Promise.all(results.filter((s) => !isCompanion(s)).map((section) =>
+      fill(section, () => fillSection(env, anthropic, section, today, history.get(section.id) || []))));
+    const covered = filled.flatMap(({ items = [] }) => items.map((item) => item.headline));
+    filled.push(...await Promise.all(results.filter(isCompanion).map((section) =>
+      fill(section, () => fillCompanion(anthropic, section, env, date, covered)))));
+    const sections = results.map((section) => filled.find((s) => s.section === section));
 
     await addImages(sections);
     const html = renderPaper(env, date, sections);
