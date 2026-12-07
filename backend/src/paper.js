@@ -8,6 +8,9 @@
 //   email  Haiku summarises the last day of Gmail
 //   tldr   Haiku picks stories from recent TLDR newsletters in Gmail, and each
 //          story's full text is fetched and printed at the back
+//   companion  Haiku reads today's PDF from another paper in Google Drive (the
+//          6:30 "Daily Jonty", named by PAPER_COMPANION_PDF) and prints only
+//          what is useful and not already in this issue. Filled last.
 // Each run is told what the last week's issues covered, so nothing repeats
 // and the C++ course carries on from where it was.
 //
@@ -18,7 +21,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import puppeteer from "@cloudflare/puppeteer";
-import { recentEmails, fullEmails, uploadPdf, googleConnected } from "./google.js";
+import { recentEmails, fullEmails, uploadPdf, googleConnected, findDriveFile, downloadDriveFile } from "./google.js";
 import { newsletterText, unwrapLink, fetchArticle, fetchImage } from "./articles.js";
 
 const MODEL = "claude-haiku-5-5";
@@ -266,6 +269,54 @@ async function fillTldr(anthropic, section, env, history) {
   })));
 }
 
+// Link targets in a PDF. Chromium writes each link as an uncompressed
+// /URI (...) entry, with ( ) and \ escaped by a backslash.
+export function pdfLinks(bytes) {
+  const raw = new TextDecoder("latin1").decode(bytes);
+  const links = new Set();
+  for (const [, uri] of raw.matchAll(/\/URI\s*\(((?:\\.|[^\\)])*)\)/g)) {
+    const url = uri.replace(/\\([()\\])/g, "$1");
+    if (/^https?:\/\//i.test(url)) links.add(url);
+  }
+  return links;
+}
+
+const MAX_PDF_BYTES = 15 * 1024 * 1024;
+
+// Companion: today's PDF of another paper, from Drive. Haiku is told what this
+// issue already says and keeps only what is genuinely useful and missing. An
+// item's link is the original story if the PDF links to it, else the PDF.
+async function fillCompanion(anthropic, section, env, date, covered) {
+  const name = `${env.PAPER_COMPANION_PDF || "The Daily Jonty"} ${date}.pdf`;
+  const file = await findDriveFile(env, name);
+  if (!file) return [{ headline: "Not in yet", body: `"${name}" was not in Google Drive when this issue was built.`, source: "", url: "" }];
+  if (Number(file.size) > MAX_PDF_BYTES) throw new Error(`"${name}" is too large to read.`);
+
+  const bytes = await downloadDriveFile(env, file.id);
+  const links = pdfLinks(bytes);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+
+  const { items } = await structured(anthropic, ITEMS_SCHEMA, [
+    { type: "document", source: { type: "base64", media_type: "application/pdf", data: btoa(binary) } },
+    { type: "text", text:
+      `The PDF above is "${name}", another morning paper made for me today.\n` +
+      `Section: ${section.title}\nBrief: ${section.prompt}\n\n` +
+      `My own paper already covers the stories below. Leave out anything they cover, even in other words, ` +
+      `and anything that is not genuinely useful. Returning no items is fine. ` +
+      `Write at most ${section.items} items and ${section.words} words in total, in your own words. ` +
+      `Give each item the URL of the original story as the PDF links it, or "" if you cannot tell.\n\n` +
+      `Already in my paper:\n${covered.map((h) => `- ${h}`).join("\n") || "(nothing)"}` }
+  ]);
+  if (!items.length) return [{ headline: "Nothing to add", body: `Everything useful in "${name}" is already in this issue.`, source: "", url: "" }];
+  const pdfUrl = file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`;
+  return items.map((item) => ({
+    ...item,
+    source: item.source || env.PAPER_COMPANION_PDF || "The Daily Jonty",
+    url: links.has(item.url) ? item.url : pdfUrl
+  }));
+}
+
 function fillSection(env, anthropic, section, today, history) {
   if (section.kind === "email") return fillEmail(anthropic, section, env, history);
   if (section.kind === "tldr") return fillTldr(anthropic, section, env, history);
@@ -277,7 +328,7 @@ function fillSection(env, anthropic, section, today, history) {
 // the top so it leads. Email sections have no pages to look at, so get none.
 async function addImages(sections) {
   await Promise.all(sections.map(async ({ section, items }) => {
-    if (!items?.length || section.kind === "email") return;
+    if (!items?.length || section.kind === "email" || section.kind === "companion") return;
     const candidates = items.filter((item) => /^https:\/\//i.test(item.url || "")).slice(0, 3);
     const images = await Promise.all(candidates.map((item) => fetchImage(item.url)));
     const index = images.findIndex(Boolean);
@@ -313,14 +364,31 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) =>
 const safeUrl = (url) => /^https?:\/\//i.test(url || "") ? escapeHtml(url) : "";
 
 // Sized to the tablet's screen (PAPER_WIDTH x PAPER_HEIGHT in wrangler.toml)
-// and laid out like a broadsheet: a blackletter masthead, two columns with a
-// rule between them, and each news section led by a full-width story with its
-// picture, printed in greyscale for the e-ink screen.
+// and set like a traditional British broadsheet: everything in a Times-style
+// serif (Tinos, drawn to Times New Roman's metrics, which Browser Rendering's
+// Chromium lacks), a capitals masthead between rules, tight bold headlines,
+// justified two-column text with a rule between the columns, and each news
+// section led by a full-width story with its picture, in greyscale for e-ink.
 // Everything links: the contents jumps to each section and full article,
 // headlines open the original, and each heading links back to the contents.
-const FONTS = "https://fonts.googleapis.com/css2?family=UnifrakturMaguntia" +
-  "&family=Playfair+Display:wght@700;900" +
-  "&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap";
+// Type sizes below are drawn for 9.5pt body text. PAPER_FONT_SIZE (e.g. "11px"
+// or "9pt") rescales every size in proportion. The page is the screen's real
+// size, so these are real sizes on the tablet: 1pt = 1/72 inch, 1px = 0.75pt.
+const DESIGN_BODY_PT = 9.5;
+
+function bodyPoints(value) {
+  const match = String(value || "").trim().match(/^(\d+(?:\.\d+)?)\s*(pt|px)?$/i);
+  if (!match) return DESIGN_BODY_PT;
+  const n = Number(match[1]);
+  return (match[2] || "pt").toLowerCase() === "px" ? n * 0.75 : n;
+}
+
+// Rescales every "<n>pt" in the stylesheet.
+const scaleStyle = (html, factor) => html.replace(/<style>[\s\S]*?<\/style>/, (css) =>
+  css.replace(/(\d+(?:\.\d+)?)pt\b/g, (_, n) => `${+(Number(n) * factor).toFixed(2)}pt`));
+
+const FONTS = "https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap";
+const SERIF = `"Tinos", "Times New Roman", Times, serif`;
 
 export function renderPaper(env, date, sections) {
   const width = env.PAPER_WIDTH || "125mm";
@@ -386,7 +454,7 @@ export function renderPaper(env, date, sections) {
         </div>`).join("")}
     </section>` : "";
 
-  return `<!doctype html>
+  return scaleStyle(`<!doctype html>
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
@@ -397,58 +465,59 @@ export function renderPaper(env, date, sections) {
   @page { size: ${width} ${height}; margin: 6mm 6mm 7mm; }
   * { box-sizing: border-box; }
   html { background: #fff; color: #000; }
-  body { margin: 0 auto; max-width: ${width};
-         font: 9.5pt/1.34 "Source Serif 4", Georgia, "Times New Roman", serif; }
+  body { margin: 0 auto; max-width: ${width}; font: 9.5pt/1.3 ${SERIF};
+         font-kerning: normal; font-variant-numeric: oldstyle-nums; }
   @media screen { body { padding: 6mm; } }
   a { color: #000; text-decoration: none; }
 
+  /* Masthead: capitals between a thin rule and a thick-and-thin rule. */
   header { text-align: center; margin-bottom: 3mm; }
-  header h1 { font: 34pt/1 "UnifrakturMaguntia", "Old English Text MT", Georgia, serif; margin: 0 0 1.5mm; }
+  header h1 { font: 700 27pt/1 ${SERIF}; text-transform: uppercase; letter-spacing: 0.06em;
+              border-top: 0.5px solid #000; padding-top: 2mm; margin: 0 0 1.5mm; }
   .dateline { display: flex; justify-content: space-between; gap: 2mm;
-              border-top: 1.5px solid #000; border-bottom: 1.5px solid #000;
-              box-shadow: 0 2px 0 -1px #fff, 0 3px 0 -1px #000;
-              padding: 0.8mm 0; font: 600 6.5pt/1.2 "Source Serif 4", Georgia, serif;
-              text-transform: uppercase; letter-spacing: 0.12em; }
+              border-top: 2px solid #000; border-bottom: 0.5px solid #000;
+              padding: 0.7mm 0 0.6mm; font: italic 7pt/1.2 ${SERIF}; font-variant: small-caps;
+              letter-spacing: 0.06em; }
 
   nav { font-size: 8pt; line-height: 1.35; margin: 0 0 4mm; padding: 1.5mm 0;
         border-bottom: 0.5px solid #000; }
-  nav b { font: 900 7pt "Playfair Display", Georgia, serif; text-transform: uppercase; letter-spacing: 0.12em; }
+  nav b { font: 700 7.5pt ${SERIF}; font-variant: small-caps; letter-spacing: 0.08em; }
   nav ul { margin: 0; padding-left: 3mm; }
-  nav > ul { padding: 0; list-style: none; columns: 2; column-gap: 4mm; }
+  nav > ul { padding: 0; list-style: none; columns: 2; column-gap: 4mm; column-rule: 0.5px solid #000; }
   nav > ul > li { break-inside: avoid; margin: 0.4mm 0; }
-  nav > ul > li > a { font-weight: 600; }
-  nav ul ul { font-size: 7pt; font-style: italic; list-style: "– "; }
+  nav > ul > li > a { font-weight: 700; }
+  nav ul ul { font-size: 7.5pt; font-style: italic; list-style: "– "; }
 
+  /* Section flags: bold small capitals under a heavy rule. */
   section { margin-bottom: 4mm; }
-  h2 { font: 900 8pt/1.2 "Playfair Display", Georgia, serif; text-transform: uppercase; letter-spacing: 0.16em;
-       border-top: 2px solid #000; border-bottom: 0.5px solid #000; padding: 0.8mm 0; margin: 0 0 2mm;
+  h2 { font: 700 9pt/1.2 ${SERIF}; font-variant: small-caps; letter-spacing: 0.1em;
+       border-top: 2.5px solid #000; border-bottom: 0.5px solid #000; padding: 0.7mm 0; margin: 0 0 2mm;
        display: flex; justify-content: space-between; break-after: avoid; }
   .up { font-size: 9pt; padding: 0 1mm; }
 
   .cols { columns: 2; column-gap: 4mm; column-rule: 0.5px solid #000; }
   .item { break-inside: avoid; margin-bottom: 2.5mm; }
-  .cols .item + .item { border-top: 0.5px solid #999; padding-top: 2mm; }
-  h3 { font: 700 10.5pt/1.15 "Playfair Display", Georgia, serif; margin: 0 0 0.8mm; break-after: avoid; }
+  .cols .item + .item { padding-top: 1mm; }
+  h3 { font: 700 11pt/1.08 ${SERIF}; letter-spacing: -0.01em; margin: 0 0 1mm; break-after: avoid; }
   .lead { margin-bottom: 3mm; padding-bottom: 2.5mm; border-bottom: 0.5px solid #000; }
-  .lead h3 { font-size: 15pt; font-weight: 900; line-height: 1.08; margin-bottom: 1.2mm; }
-  .lead p { font-size: 10pt; }
+  .lead h3 { font-size: 18pt; line-height: 1.02; letter-spacing: -0.015em; margin-bottom: 1.5mm; }
+  .lead p { font-size: 10.5pt; line-height: 1.28; }
   figure { margin: 0 0 1.8mm; }
   figure img { display: block; width: 100%; max-height: 45mm; object-fit: cover;
                filter: grayscale(1) contrast(1.08); }
   p { margin: 0; text-align: justify; hyphens: auto; }
-  .cols p { text-align: left; }
-  .src { font-style: italic; font-size: 7.5pt; white-space: nowrap; }
+  .src { font-size: 7.5pt; font-variant: small-caps; letter-spacing: 0.04em; white-space: nowrap; }
   .more { font-size: 7.5pt; font-style: italic; margin-top: 0.8mm; text-align: left; }
   .error { font-style: italic; }
 
   .articles { break-before: page; }
   .full { margin-bottom: 6mm; }
   .full + .full { break-before: page; }
-  .full h3 { font-size: 15pt; font-weight: 900; line-height: 1.08; }
+  .full h3 { font-size: 18pt; line-height: 1.02; letter-spacing: -0.015em; }
   .full > .src { margin-bottom: 2mm; }
   .text p + p { text-indent: 3mm; }
-  .text p:first-child::first-letter { float: left; font: 900 27pt/0.8 "Playfair Display", Georgia, serif;
-                                      padding: 0.6mm 1mm 0 0; }
+  .text p:first-child::first-letter { float: left; font: 700 29pt/0.78 ${SERIF};
+                                      padding: 0.7mm 1mm 0 0; }
   .full > .more { margin-top: 2mm; }
 </style>
 </head>
@@ -460,7 +529,7 @@ export function renderPaper(env, date, sections) {
 ${body}
 ${back}
 </body>
-</html>`;
+</html>`, bodyPoints(env.PAPER_FONT_SIZE) / DESIGN_BODY_PT);
 }
 
 // Waits for the fonts and pictures, but never longer than 25 seconds: a slow
@@ -512,13 +581,22 @@ export async function runPaper(env, { force = false } = {}) {
     const today = new Date(`${date}T12:00:00Z`).toDateString();
     const history = await recentHistory(env, date);
 
-    const sections = await Promise.all(results.map(async (section) => {
+    const fill = async (section, run) => {
       try {
-        return { section, items: await fillSection(env, anthropic, section, today, history.get(section.id) || []) };
+        return { section, items: await run() };
       } catch (error) {
         return { section, error: error.message };
       }
-    }));
+    };
+    // Companion sections go last, once the rest is known, so they only add
+    // what the others missed.
+    const isCompanion = (section) => section.kind === "companion";
+    const filled = await Promise.all(results.filter((s) => !isCompanion(s)).map((section) =>
+      fill(section, () => fillSection(env, anthropic, section, today, history.get(section.id) || []))));
+    const covered = filled.flatMap(({ items = [] }) => items.map((item) => item.headline));
+    filled.push(...await Promise.all(results.filter(isCompanion).map((section) =>
+      fill(section, () => fillCompanion(anthropic, section, env, date, covered)))));
+    const sections = results.map((section) => filled.find((s) => s.section === section));
 
     await addImages(sections);
     const html = renderPaper(env, date, sections);

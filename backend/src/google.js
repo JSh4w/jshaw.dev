@@ -5,6 +5,7 @@
 // it when needed. Scopes:
 //   gmail.readonly  read mail (never sends, deletes or changes anything)
 //   drive.file      only the files and folders this app creates itself
+//   drive.readonly  read other files, e.g. the 6:30 paper's PDF (never changes them)
 //
 // Setup, at https://console.cloud.google.com/:
 //   1. Create a project, enable the Gmail API and the Google Drive API.
@@ -19,7 +20,8 @@
 
 const SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
-  "https://www.googleapis.com/auth/drive.file"
+  "https://www.googleapis.com/auth/drive.file",
+  "https://www.googleapis.com/auth/drive.readonly"
 ].join(" ");
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -180,6 +182,25 @@ function decodeBase64Url(data) {
 
 const decodeEntities = (text) => text
   .replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+// The newest Drive file with exactly this name, or null. Needs drive.readonly
+// for files made by other apps; read-only, so nothing in Drive is changed.
+export async function findDriveFile(env, name) {
+  const q = `name = '${name.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' and trashed = false`;
+  const found = await google(env, "https://www.googleapis.com/drive/v3/files?" + new URLSearchParams({
+    q, fields: "files(id,size,webViewLink,mimeType)", orderBy: "modifiedTime desc", pageSize: "1", spaces: "drive"
+  }));
+  return found.files?.[0] || null;
+}
+
+// A Drive file's bytes.
+export async function downloadDriveFile(env, id) {
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`, {
+    headers: { Authorization: `Bearer ${await accessToken(env)}` }
+  });
+  if (!response.ok) throw new Error(`Google request failed: ${response.status} ${await response.text()}`);
+  return new Uint8Array(await response.arrayBuffer());
+}
 
 // Uploads a PDF into the named Drive folder, creating the folder the first
 // time. With the drive.file scope the app can only see folders it made, so

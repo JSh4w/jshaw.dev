@@ -1,3 +1,6 @@
+import { Readability } from "@mozilla/readability";
+import { parseHTML } from "linkedom";
+
 // Helpers for the TLDR section: turning a newsletter into a list of links, and
 // fetching an article's full text so it can be printed in the paper.
 
@@ -51,10 +54,12 @@ export function newsletterText(html) {
 const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
-// The article's paragraphs. Tries a plain fetch first (cheap), reading <p>
-// elements, preferring those inside <article> or <main>. If that yields little
-// (a script-built page), renders it in Browser Rendering instead. Returns []
-// when nothing readable comes back, e.g. a paywall.
+// The article's paragraphs, found with Mozilla Readability (the engine behind
+// Firefox's Reader View, and the JavaScript counterpart of newspaper4k's and
+// news-please's extractors) running on linkedom, a DOM that works in Workers.
+// Tries a plain fetch first (cheap). If that yields little (a script-built
+// page), renders it in Browser Rendering and runs Readability on the result.
+// Returns [] when nothing readable comes back, e.g. a paywall.
 export async function fetchArticle(env, url, maxWords = 2500) {
   let paragraphs = [];
   try {
@@ -85,9 +90,29 @@ function trimWords(paragraphs, maxWords) {
   return out;
 }
 
-// Boilerplate that tends to sit in <p> tags around an article.
+// Boilerplate Readability sometimes keeps at the edges of an article.
 const JUNK = /^(advertisement|subscribe|sign up|share this|related:|read more|cookie|©|all rights reserved)/i;
-const keep = (text) => text.length >= 40 && !JUNK.test(text);
+const keep = (text) => text.length >= 25 && !JUNK.test(text);
+
+// HTML -> the article's text blocks (paragraphs, subheadings, quotes, list
+// items), in order. Exported for testing.
+export function extractParagraphs(html, url) {
+  const { document } = parseHTML(html);
+  // Readability resolves relative links against the page's own address.
+  if (!document.querySelector("base")) {
+    const base = document.createElement("base");
+    base.setAttribute("href", url);
+    document.head?.appendChild(base);
+  }
+  const article = new Readability(document, { charThreshold: 300 }).parse();
+  if (!article?.content) return [];
+
+  const { document: content } = parseHTML(`<!doctype html><html><body>${article.content}</body></html>`);
+  return [...content.querySelectorAll("p, h2, h3, h4, blockquote, li")]
+    .filter((el) => !el.querySelector("p, li"))  // innermost blocks only, no repeats
+    .map((el) => el.textContent.replace(/\s+/g, " ").trim())
+    .filter(keep);
+}
 
 async function fetchParagraphs(url) {
   const response = await fetch(url, {
@@ -96,24 +121,7 @@ async function fetchParagraphs(url) {
     signal: AbortSignal.timeout(15000)
   });
   if (!response.ok || !(response.headers.get("Content-Type") || "").includes("html")) return [];
-
-  // Each matched <p> starts a new entry; its text chunks are appended to it.
-  const inArticle = [];
-  const everywhere = [];
-  const collect = (bucket) => ({
-    element() { bucket.push({ text: "" }); },
-    text(chunk) { if (bucket.length) bucket[bucket.length - 1].text += chunk.text; }
-  });
-
-  await new HTMLRewriter()
-    .on("article p, main p", collect(inArticle))
-    .on("p", collect(everywhere))
-    .transform(response)
-    .arrayBuffer();
-
-  const clean = (list) => list.map((p) => decodeEntities(p.text).replace(/\s+/g, " ").trim()).filter(keep);
-  const article = clean(inArticle);
-  return wordCount(article) >= 150 ? article : clean(everywhere);
+  return extractParagraphs(await response.text(), response.url);
 }
 
 async function renderParagraphs(env, url) {
@@ -123,11 +131,7 @@ async function renderParagraphs(env, url) {
     const page = await browser.newPage();
     await page.setUserAgent(BROWSER_UA);
     await page.goto(url, { waitUntil: "networkidle2", timeout: 20000 });
-    const paragraphs = await page.evaluate(() => {
-      const root = document.querySelector("article") || document.querySelector("main") || document.body;
-      return [...root.querySelectorAll("p")].map((p) => p.innerText.replace(/\s+/g, " ").trim());
-    });
-    return paragraphs.filter(keep);
+    return extractParagraphs(await page.content(), page.url());
   } finally {
     await browser.close();
   }
