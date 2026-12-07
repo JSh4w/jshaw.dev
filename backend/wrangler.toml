@@ -44,6 +44,10 @@ PAPER_FONT_SIZE = "6.2pt"
 # The most the paper may spend on the Claude API in a day, in US dollars
 # (tokens plus web searches, every run that day included). About 80p.
 PAPER_DAILY_BUDGET_USD = "1.00"
+# Outside requests one run may make: 50 on the Workers free plan (beyond that
+# Cloudflare stops the run). On Workers Paid set it to 1000 to bring back up to
+# three picture tries per section and browser retries for script-built articles.
+PAPER_MAX_REQUESTS = "50"
 # The companion section reads "<this> YYYY-MM-DD.pdf" from Google Drive: the
 # PDF the 6:30 Claude scheduled task saves.
 PAPER_COMPANION_PDF = "The Daily Jonty"
@@ -61,3 +65,4 @@ OBSIDIAN_NOTES = "Thesis.md, Gant Chart.md"
 #   ANTHROPIC_API_KEY                       from console.anthropic.com
 #   TODOIST_TOKEN                           from Todoist, Settings → Integrations → Developer
 #   OBSIDIAN_TOKEN                          GitHub token, read-only Contents on the vault repo
+#   OBSIDIAN_PUSH_TOKEN                     any long random string, also pasted into the Obsidian plugin

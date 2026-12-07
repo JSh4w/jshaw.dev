@@ -58,15 +58,20 @@ const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537
 // Firefox's Reader View, and the JavaScript counterpart of newspaper4k's and
 // news-please's extractors) running on linkedom, a DOM that works in Workers.
 // Tries a plain fetch first (cheap). If that yields little (a script-built
-// page), renders it in Browser Rendering and runs Readability on the result.
+// page) and the run has requests to spare, renders it in Browser Rendering
+// and runs Readability on the result.
 // Returns [] when nothing readable comes back, e.g. a paywall.
 export async function fetchArticle(env, url, maxWords = 2500) {
   let paragraphs = [];
+  env.requests?.take();
   try {
     paragraphs = await fetchParagraphs(url);
   } catch { /* fall through to the browser */ }
 
-  if (wordCount(paragraphs) < 150 && env.BROWSER) {
+  // A browser session costs several requests, so it is only tried when the
+  // run's limit is high (Workers Paid), never on the free plan's 50.
+  if (wordCount(paragraphs) < 150 && env.BROWSER && (env.requests?.limit ?? Infinity) > 50) {
+    env.requests?.take(5);
     try {
       paragraphs = await renderParagraphs(env, url);
     } catch { /* give up quietly; the caller prints the summary instead */ }

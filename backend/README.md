@@ -119,7 +119,9 @@ npm run deploy
 Then open `/paper`, press "Connect Google", and "Run now" to test. Browser
 Rendering (the `[browser]` binding) must be available on the Cloudflare account.
 
-Section kinds: **web** (Haiku with web search), **email** (last day of Gmail),
+Section kinds: **web** (Haiku with web search), **course** (web, plus your
+latest learning notes from Obsidian, sent by the plugin in `obsidian-plugin/`
+and kept in D1 by `src/notes.js`), **email** (last day of Gmail),
 **tldr** (picks stories from the last two days of TLDR newsletters in Gmail and
 prints each article in full at the back), **companion** (reads today's
 "The Daily Jonty YYYY-MM-DD.pdf", saved to Drive by the 6:30 Claude scheduled
@@ -135,6 +137,12 @@ once reached, the remaining sections print "Daily budget reached" instead. A
 normal issue costs roughly $0.30: about $0.06 per web section, mostly its web
 searches at $0.01 each, and well under a cent for the email, TLDR and companion sections.
 Each issue's cost is shown on `/paper`. Prices are in `PRICE` in `src/paper.js`.
+
+**Requests.** The Workers free plan stops a run after 50 outside requests. A
+run stays at about 30–40: Gmail messages are fetched in one batch request, each
+section looks at one page for its picture, and articles are not retried in a
+browser. On Workers Paid, set `PAPER_MAX_REQUESTS` to 1000 in `wrangler.toml`
+to bring back up to three picture tries per section and the browser retry.
 
 ### Deploying
 Cloudflare Workers Builds deploys from this repo: `main` to production, other
