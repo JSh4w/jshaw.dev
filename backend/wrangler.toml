@@ -36,9 +36,11 @@ GITHUB_USER_ID = "150249514"
 # (3:4 portrait), is 125 x 167 mm.
 PAPER_WIDTH = "125mm"
 PAPER_HEIGHT = "167mm"
-# Body text size on the tablet ("11px" or "8.25pt"); headlines and the rest
-# scale with it. The page is the real screen size, so this is the real size.
-PAPER_FONT_SIZE = "11px"
+# Body text size on the tablet, in pt or px; headlines and the rest scale with
+# it. The page is the real screen size, so this is the real size. 6.2pt looks
+# the same as 11pt text on an A4 page (like the Daily Jonty PDF) shown whole on
+# the screen, which shrinks A4 to 167/297 = 0.56 of its size.
+PAPER_FONT_SIZE = "6.2pt"
 # The most the paper may spend on the Claude API in a day, in US dollars
 # (tokens plus web searches, every run that day included). About 80p.
 PAPER_DAILY_BUDGET_USD = "1.00"
