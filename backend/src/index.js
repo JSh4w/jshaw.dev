@@ -88,10 +88,10 @@ export default {
     }
   },
 
-  // Cron runs at 05:30 and 06:30 UTC (see wrangler.toml); only the one that
-  // lands on 06:xx in London does anything, so it is 06:30 in GMT and BST.
+  // Cron runs at 06:00 and 07:00 UTC (see wrangler.toml); only the one that
+  // lands on 07:xx in London does anything, so it is 07:00 in GMT and BST.
   async scheduled(controller, env, ctx) {
-    if (londonHour(new Date(controller.scheduledTime)) !== 6) return;
+    if (londonHour(new Date(controller.scheduledTime)) !== 7) return;
     ctx.waitUntil(runPaper(env));
   }
 };

@@ -98,7 +98,7 @@ Uncomment the `[[routes]]` block in `wrangler.toml` once `app.jsh4w.dev` exists
 in Cloudflare DNS. Until then it deploys to a `workers.dev` subdomain.
 
 ### Morning paper
-Built every day at 06:30 London time by the cron in `wrangler.toml`. The PDF is
+Built every day at 07:00 London time by the cron in `wrangler.toml`. The PDF is
 printed on request at `/paper/latest.pdf` (or `/paper/issues/<date>.pdf`),
 sized for the Viwoods AiPaper Mini's 8.2" screen.
 
