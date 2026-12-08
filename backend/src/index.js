@@ -134,20 +134,21 @@ async function paperRoutes(request, env, path) {
       return seeOther("/paper");
     }
 
-    const kind = ["email", "tldr", "companion", "course"].includes(form.get("kind")) ? form.get("kind") : "web";
+    const kind = ["email", "tldr", "companion", "course", "newsletter"].includes(form.get("kind")) ? form.get("kind") : "web";
     const fields = [
       Number(form.get("position")) || 0,
       kind,
       String(form.get("title") || "").trim().slice(0, 80) || "Untitled",
       String(form.get("prompt") || "").trim().slice(0, 2000),
       Math.min(Math.max(Number(form.get("words")) || 150, 20), 1000),
-      Math.min(Math.max(Number(form.get("items")) || 4, 1), 10)
+      Math.min(Math.max(Number(form.get("items")) || 4, 1), 10),
+      String(form.get("query") || "").trim().slice(0, 300)
     ];
     if (sectionId === "new") {
-      await env.DB.prepare("INSERT INTO paper_sections (position, kind, title, prompt, words, items) VALUES (?, ?, ?, ?, ?, ?)")
+      await env.DB.prepare("INSERT INTO paper_sections (position, kind, title, prompt, words, items, query) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .bind(...fields).run();
     } else {
-      await env.DB.prepare("UPDATE paper_sections SET position = ?, kind = ?, title = ?, prompt = ?, words = ?, items = ? WHERE id = ?")
+      await env.DB.prepare("UPDATE paper_sections SET position = ?, kind = ?, title = ?, prompt = ?, words = ?, items = ?, query = ? WHERE id = ?")
         .bind(...fields, sectionId).run();
     }
     return seeOther("/paper");

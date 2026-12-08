@@ -1,8 +1,8 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 
-// Helpers for the TLDR section: turning a newsletter into a list of links, and
-// fetching an article's full text so it can be printed in the paper.
+// Helpers for the paper: turning a newsletter into a list of links, and
+// fetching an article's full text (and picture) so it can be printed.
 
 // TLDR wraps every link in a click tracker:
 //   https://tracking.tldrnewsletter.com/CL0/https:%2F%2Fexample.com%2Fstory/1/0100.../abc=
@@ -14,11 +14,24 @@ export function unwrapLink(href) {
     try { url = decodeURIComponent(tracked[1]); } catch { /* leave as is */ }
   }
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(substackTarget(url) || url);
     for (const key of [...parsed.searchParams.keys()]) {
       if (key.startsWith("utm_")) parsed.searchParams.delete(key);
     }
     return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+// Substack's emails wrap links as substack.com/redirect/2/<base64 JSON>.<sig>,
+// with the real URL in the JSON's "e". Returns it, or null.
+function substackTarget(url) {
+  const encoded = url.match(/substack\.com\/redirect\/\d+\/([A-Za-z0-9_-]+)/)?.[1];
+  if (!encoded) return null;
+  try {
+    const target = JSON.parse(atob(encoded.replace(/-/g, "+").replace(/_/g, "/"))).e;
+    return typeof target === "string" && /^https?:\/\//.test(target) ? target : null;
   } catch {
     return null;
   }
@@ -60,12 +73,14 @@ const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537
 // Tries a plain fetch first (cheap). If that yields little (a script-built
 // page) and the run has requests to spare, renders it in Browser Rendering
 // and runs Readability on the result.
-// Returns [] when nothing readable comes back, e.g. a paywall.
+// Returns { paragraphs, image }: paragraphs is [] when nothing readable comes
+// back (e.g. a paywall); image is the page's preview picture, or null.
 export async function fetchArticle(env, url, maxWords = 2500) {
   let paragraphs = [];
+  let image = null;
   env.requests?.take();
   try {
-    paragraphs = await fetchParagraphs(url);
+    ({ paragraphs, image } = await fetchParagraphs(url));
   } catch { /* fall through to the browser */ }
 
   // A browser session costs several requests, so it is only tried when the
@@ -73,10 +88,12 @@ export async function fetchArticle(env, url, maxWords = 2500) {
   if (wordCount(paragraphs) < 150 && env.BROWSER && (env.requests?.limit ?? Infinity) > 50) {
     env.requests?.take(5);
     try {
-      paragraphs = await renderParagraphs(env, url);
+      const rendered = await renderParagraphs(env, url);
+      paragraphs = rendered.paragraphs;
+      image ||= rendered.image;
     } catch { /* give up quietly; the caller prints the summary instead */ }
   }
-  return trimWords(paragraphs, maxWords);
+  return { paragraphs: trimWords(paragraphs, maxWords), image };
 }
 
 const wordCount = (paragraphs) => paragraphs.join(" ").split(/\s+/).filter(Boolean).length;
@@ -99,10 +116,12 @@ function trimWords(paragraphs, maxWords) {
 const JUNK = /^(advertisement|subscribe|sign up|share this|related:|read more|cookie|©|all rights reserved)/i;
 const keep = (text) => text.length >= 25 && !JUNK.test(text);
 
-// HTML -> the article's text blocks (paragraphs, subheadings, quotes, list
-// items), in order. Exported for testing.
-export function extractParagraphs(html, url) {
+// HTML -> { paragraphs: the article's text blocks (paragraphs, subheadings,
+// quotes, list items) in order, image: its preview picture or null }.
+// Exported for testing.
+export function extractArticle(html, url) {
   const { document } = parseHTML(html);
+  const image = previewImage(document, url);
   // Readability resolves relative links against the page's own address.
   if (!document.querySelector("base")) {
     const base = document.createElement("base");
@@ -110,13 +129,29 @@ export function extractParagraphs(html, url) {
     document.head?.appendChild(base);
   }
   const article = new Readability(document, { charThreshold: 300 }).parse();
-  if (!article?.content) return [];
+  if (!article?.content) return { paragraphs: [], image };
 
   const { document: content } = parseHTML(`<!doctype html><html><body>${article.content}</body></html>`);
-  return [...content.querySelectorAll("p, h2, h3, h4, blockquote, li")]
+  const paragraphs = [...content.querySelectorAll("p, h2, h3, h4, blockquote, li")]
     .filter((el) => !el.querySelector("p, li"))  // innermost blocks only, no repeats
     .map((el) => el.textContent.replace(/\s+/g, " ").trim())
     .filter(keep);
+  return { paragraphs, image };
+}
+
+// The picture a page offers for link previews (og:image, else twitter:image),
+// as an absolute https URL, or null.
+function previewImage(document, url) {
+  const meta = (key) => document.querySelector(`meta[property="${key}"], meta[name="${key}"]`)?.getAttribute("content");
+  const raw = meta("og:image:secure_url") || meta("og:image") || meta("twitter:image") || meta("twitter:image:src");
+  if (!raw) return null;
+  try {
+    const image = URL.canParse(raw) ? new URL(raw) : new URL(raw, url);
+    if (image.protocol === "http:") image.protocol = "https:";
+    return image.protocol === "https:" ? image.href : null;
+  } catch {
+    return null;
+  }
 }
 
 async function fetchParagraphs(url) {
@@ -125,8 +160,8 @@ async function fetchParagraphs(url) {
     redirect: "follow",
     signal: AbortSignal.timeout(15000)
   });
-  if (!response.ok || !(response.headers.get("Content-Type") || "").includes("html")) return [];
-  return extractParagraphs(await response.text(), response.url);
+  if (!response.ok || !(response.headers.get("Content-Type") || "").includes("html")) return { paragraphs: [], image: null };
+  return extractArticle(await response.text(), response.url || url);
 }
 
 async function renderParagraphs(env, url) {
@@ -136,7 +171,7 @@ async function renderParagraphs(env, url) {
     const page = await browser.newPage();
     await page.setUserAgent(BROWSER_UA);
     await page.goto(url, { waitUntil: "networkidle2", timeout: 20000 });
-    return extractParagraphs(await page.content(), page.url());
+    return extractArticle(await page.content(), page.url());
   } finally {
     await browser.close();
   }
