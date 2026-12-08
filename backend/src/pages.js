@@ -104,6 +104,7 @@ function layout(title, current, body) {
   form.section { border-top: 1px solid var(--rule); padding: 10px 0; display: grid; gap: 6px;
                  grid-template-columns: 56px 1fr 80px 56px 64px; align-items: start; }
   form.section textarea { grid-column: 1 / -1; min-height: 3.6em; }
+  form.section input[name=query], form.section input[name=days] { grid-column: 1 / -1; }
   form.section .actions { grid-column: 1 / -1; display: flex; gap: 8px; }
   form input, form select, form textarea, form button {
     font: inherit; font-size: 13px; color: inherit; background: transparent;
@@ -326,6 +327,8 @@ export function paperPage({ sections, issues, google, notes, message, budget }) 
     <option value="newsletter"${kind === "newsletter" ? " selected" : ""}>Newsletter (Gmail, printed in full)</option>
     <option value="course"${kind === "course" ? " selected" : ""}>Course (web + Obsidian notes)</option>
     <option value="companion"${kind === "companion" ? " selected" : ""}>Daily Jonty PDF</option>
+    <option value="project"${kind === "project" ? " selected" : ""}>Project (Obsidian notes + GitHub commits)</option>
+    <option value="reading"${kind === "reading" ? " selected" : ""}>Paper of the week (reading list)</option>
   </select>`;
 
   const sectionForm = (section) => `
@@ -336,6 +339,7 @@ export function paperPage({ sections, issues, google, notes, message, budget }) 
       <input name="items" type="number" min="1" max="10" value="${section?.items || 4}" title="Max items">
       <input name="words" type="number" min="20" max="1000" value="${section?.words || 150}" title="Max words">
       <input name="query" value="${escapeHtml(section?.query || "")}" placeholder="Gmail search (TLDR and newsletter sections), e.g. from:alphasignal newer_than:3d">
+      <input name="days" value="${escapeHtml(section?.days || "")}" placeholder="Days it runs, e.g. Mon or Sat,Sun (empty = every day)">
       <textarea name="prompt" placeholder="What should this section cover?" required>${escapeHtml(section?.prompt || "")}</textarea>
       <div class="actions">
         <button>${section ? "Save" : "Add section"}</button>

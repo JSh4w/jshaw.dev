@@ -70,10 +70,11 @@ export async function receiveNotes(request, env) {
 
 // The most recently changed notes, newest first, cut to about `maxChars` in
 // total: what the course section reads to follow what you are studying.
-export async function recentNotes(env, maxChars = 16000) {
+// `prefix` limits them to one folder, e.g. "MATMUL/".
+export async function recentNotes(env, maxChars = 16000, prefix = "") {
   const { results } = await env.DB.prepare(
-    "SELECT path, content, mtime FROM obsidian_notes ORDER BY mtime DESC LIMIT 40"
-  ).all();
+    "SELECT path, content, mtime FROM obsidian_notes WHERE path LIKE ?1 ESCAPE '\\' ORDER BY mtime DESC LIMIT 40"
+  ).bind(prefix.replace(/[\\%_]/g, (c) => "\\" + c) + "%").all();
   const out = [];
   let used = 0;
   for (const note of results) {
