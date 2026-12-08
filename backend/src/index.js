@@ -8,7 +8,7 @@ import { listSupabase } from "./supabase.js";
 import { listAzure, listAzureProjects } from "./azure.js";
 import { receiveNotes, notesStatus } from "./notes.js";
 import { connectGoogle, googleCallback, googleConnected } from "./google.js";
-import { runPaper, londonHour, printPdf } from "./paper.js";
+import { runPaper, londonHour, printPdf, PAPER_NAME } from "./paper.js";
 import { listTasks, addTask, completeTask } from "./todoist.js";
 import { readNotes } from "./obsidian.js";
 import { getGantt, saveGantt, MAX_LENGTH } from "./gantt.js";
@@ -171,7 +171,7 @@ async function paperRoutes(request, env, path) {
       return new Response(await printPdf(env, issue.html), {
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": `inline; filename="The Morning ${issue.date}.pdf"`,
+          "Content-Disposition": `inline; filename="${PAPER_NAME} ${issue.date}.pdf"`,
           "Cache-Control": "private, max-age=300"
         }
       });

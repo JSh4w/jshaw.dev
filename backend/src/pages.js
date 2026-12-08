@@ -354,7 +354,7 @@ export function paperPage({ sections, issues, google, notes, message, budget }) 
   </li>`).join("");
 
   return page("Paper", "/paper", `
-    <h1>Morning paper</h1>
+    <h1>The Daily Shaw</h1>
     ${message ? `<p><span class="name">${escapeHtml(message)}</span></p>` : ""}
     <p class="muted">Built at 07:00 London time. Today's PDF is always at <a href="/paper/latest.pdf">/paper/latest.pdf</a>.
       Claude usage is capped at $${escapeHtml(budget)} a day.
