@@ -123,7 +123,8 @@ Section kinds: **web** (Haiku with web search), **course** (web, plus your
 latest learning notes from Obsidian, sent by the plugin in `obsidian-plugin/`
 and kept in D1 by `src/notes.js`), **email** (last day of Gmail),
 **tldr** (picks stories from the last two days of TLDR newsletters in Gmail and
-prints each article in full at the back), **companion** (reads today's
+prints each article in full at the back), **newsletter** (emails matching the section's Gmail search, such as
+SemiAnalysis, printed in full with a short summary), **companion** (reads today's
 "The Daily Jonty YYYY-MM-DD.pdf", saved to Drive by the 6:30 Claude scheduled
 task, and adds only what is useful and not already in this issue; it runs after
 the other sections so it knows what they covered). Each run is told the last week's
@@ -139,9 +140,9 @@ searches at $0.01 each, and well under a cent for the email, TLDR and companion 
 Each issue's cost is shown on `/paper`. Prices are in `PRICE` in `src/paper.js`.
 
 **Requests.** The Workers free plan stops a run after 50 outside requests. A
-run stays at about 30–40: Gmail messages are fetched in one batch request, each
-section looks at one page for its picture, and articles are not retried in a
-browser. On Workers Paid, set `PAPER_MAX_REQUESTS` to 1000 in `wrangler.toml`
+run stays at about 30–40: Gmail messages are fetched in one batch request, every linked story's full
+text is fetched while requests last (its picture comes with it), and articles
+are not retried in a browser. On Workers Paid, set `PAPER_MAX_REQUESTS` to 1000 in `wrangler.toml`
 to bring back up to three picture tries per section and the browser retry.
 
 ### Deploying

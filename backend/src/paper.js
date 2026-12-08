@@ -10,6 +10,8 @@
 //          story's full text is fetched and printed at the back
 //   course Like web, but Haiku also reads your latest learning notes from the
 //          Obsidian vault (see notes.js), to follow and fill in what you study
+//   newsletter  emails matching the section's Gmail search (e.g. SemiAnalysis)
+//          printed in full at the back, each with a short summary up front
 //   companion  Haiku reads today's PDF from another paper in Google Drive (the
 //          6:30 "Daily Jonty", named by PAPER_COMPANION_PDF) and prints only
 //          what is useful and not already in this issue. Filled last.
@@ -25,7 +27,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import puppeteer from "@cloudflare/puppeteer";
 import { recentEmails, fullEmails, uploadPdf, googleConnected, findDriveFile, downloadDriveFile } from "./google.js";
 import { recentNotes } from "./notes.js";
-import { newsletterText, unwrapLink, fetchArticle, fetchImage } from "./articles.js";
+import { newsletterText, unwrapLink, fetchArticle, fetchImage, extractArticle } from "./articles.js";
 
 const MODEL = "claude-haiku-5-5";
 
@@ -255,9 +257,11 @@ const PICKS_SCHEMA = {
 // the weekend, so Monday still finds Friday's), let Haiku pick
 // the stories that fit the brief, then fetch each story's full text.
 async function fillTldr(anthropic, section, env, history) {
-  const emails = await fullEmails(env, "from:tldrnewsletter.com newer_than:3d", 6);
+  // Any link-digest newsletter works the same way (TLDR, AlphaSignal, ...): the
+  // section's Gmail search says which, TLDR's by default.
+  const emails = await fullEmails(env, section.query || "from:tldrnewsletter.com newer_than:3d", 6);
   if (!emails.length) {
-    return [{ headline: "No TLDR", body: "No TLDR newsletter arrived in the last three days.", source: "", url: "" }];
+    return [{ headline: "Nothing new", body: `No newsletter matching "${section.query || "from:tldrnewsletter.com"}" arrived in the last three days.`, source: "", url: "" }];
   }
 
   const links = new Set();
@@ -281,13 +285,67 @@ async function fillTldr(anthropic, section, env, history) {
     .filter((pick) => pick.url && links.has(pick.url) && !seen.has(pick.url))
     .slice(0, section.items);
 
-  return Promise.all(chosen.map(async (pick) => ({
+  // Their full text is fetched later with every other linked story (addArticles).
+  return chosen.map((pick) => ({
     headline: pick.headline,
     body: `${pick.summary} ${pick.why}`.trim(),
     source: new URL(pick.url).hostname.replace(/^www\./, ""),
-    url: pick.url,
-    article: await fetchArticle(env, pick.url)
-  })));
+    url: pick.url
+  }));
+}
+
+const SUMMARIES_SCHEMA = {
+  type: "object",
+  properties: {
+    summaries: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { index: { type: "integer" }, summary: { type: "string" } },
+        required: ["index", "summary"],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ["summaries"],
+  additionalProperties: false
+};
+
+// Newsletters you subscribe to whose emails are the articles themselves (e.g.
+// SemiAnalysis on Substack): the newest emails matching the section's Gmail
+// search, each printed in full at the back with a short summary up front.
+// Costs two requests however many there are.
+async function fillNewsletter(anthropic, section, env, history) {
+  if (!section.query) throw new Error("Set this section's Gmail search, e.g. from:semianalysis newer_than:3d");
+  const seen = new Set(history.map((h) => h.headline));
+  const emails = (await fullEmails(env, section.query, section.items)).filter((e) => !seen.has(e.subject));
+  if (!emails.length) return [{ headline: "Nothing new", body: `No new emails match "${section.query}".`, source: "", url: "" }];
+
+  const posts = emails.map((email) => {
+    const { links } = email.isHtml ? newsletterText(email.html) : { links: new Set() };
+    let { paragraphs } = email.isHtml ? extractArticle(email.html, "https://mail.google.com/") : { paragraphs: [] };
+    if (!paragraphs.length) {
+      const text = email.isHtml ? newsletterText(email.html).text.replace(/\s*\[https?:[^\]]+\]/g, "") : email.html;
+      paragraphs = text.split(/\n\s*\n/).map((p) => p.replace(/\s+/g, " ").trim()).filter((p) => p.length >= 25);
+    }
+    // The post's own page: Substack posts live at /p/<slug>.
+    const url = [...links].find((link) => /\/p\/[\w-]+/.test(new URL(link).pathname) && !/substack\.com\/(app-link|redirect)/.test(link)) || "";
+    return { subject: email.subject, paragraphs, url };
+  });
+
+  const { summaries } = await structured(anthropic, SUMMARIES_SCHEMA,
+    `Summarise each newsletter post below for my morning paper, about ${Math.round(section.words / posts.length)} ` +
+    `words each. Brief: ${section.prompt}\n\n` +
+    posts.map((p, i) => `=== Post ${i}: ${p.subject} ===\n${p.paragraphs.join("\n").slice(0, 12000)}`).join("\n\n"));
+  const summaryOf = new Map(summaries.map((s) => [s.index, s.summary]));
+
+  return posts.map((post, i) => ({
+    headline: post.subject,
+    body: summaryOf.get(i) || "",
+    source: section.title,
+    url: post.url,
+    article: post.paragraphs.slice(0, 400)
+  }));
 }
 
 // Link targets in a PDF. Chromium writes each link as an uncompressed
@@ -355,7 +413,33 @@ function fillSection(env, anthropic, section, today, history) {
   if (section.kind === "course") return fillCourse(anthropic, section, env, today, history);
   if (section.kind === "email") return fillEmail(anthropic, section, env, history);
   if (section.kind === "tldr") return fillTldr(anthropic, section, env, history);
+  if (section.kind === "newsletter") return fillNewsletter(anthropic, section, env, history);
   return fillWeb(anthropic, section, today, history);
+}
+
+// The full text of every linked story, to print at the back: TLDR picks first,
+// then the rest in section order, as many as the run's requests allow (one
+// each, keeping `reserve` back). The page's preview picture comes with it, so
+// stories whose text was fetched need no separate request for a picture.
+// Stories with text already (newsletters) and links to Drive are skipped.
+async function addArticles(env, sections, reserve) {
+  const queue = [...sections]
+    .sort((a, b) => (b.section.kind === "tldr") - (a.section.kind === "tldr"))
+    .flatMap(({ section, items }) => section.kind === "email" ? [] : (items || []))
+    .filter((item) => !item.article && /^https:\/\//i.test(item.url || "") && !/drive\.google\.com/.test(item.url));
+  const max = Math.min(queue.length, Math.max(0, (env.requests?.left ?? Infinity) - reserve),
+    Number(env.PAPER_MAX_ARTICLES) || Infinity);
+  const todo = queue.slice(0, max);
+  // Six at a time, so pages do not all wait on each other at once.
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(6, todo.length) }, async () => {
+    while (next < todo.length) {
+      const item = todo[next++];
+      const { paragraphs, image } = await fetchArticle(env, item.url);
+      item.article = paragraphs;
+      if (image) item.image = image;
+    }
+  }));
 }
 
 // One picture per news section, for its lead story: the first of its first
@@ -363,18 +447,24 @@ function fillSection(env, anthropic, section, today, history) {
 // free plan, up to three otherwise). That item is moved to the top so it
 // leads. Email sections have no pages to look at, so get none. Each page is a
 // request, so pictures are skipped once only `reserve` requests are left.
+// Pictures found while fetching articles are used first; pages not fetched
+// are only looked at when there are requests to spare.
 async function addImages(env, sections, reserve) {
   const perSection = (env.requests?.limit ?? Infinity) > 50 ? 3 : 1;
   await Promise.all(sections.map(async ({ section, items }) => {
     if (!items?.length || section.kind === "email" || section.kind === "companion") return;
     const linked = items.filter((item) => /^https:\/\//i.test(item.url || ""));
-    const candidates = linked.slice(0, Math.max(0, Math.min(perSection, (env.requests?.left ?? Infinity) - reserve)));
-    env.requests?.take(candidates.length);
-    const images = await Promise.all(candidates.map((item) => fetchImage(item.url)));
-    const index = images.findIndex(Boolean);
-    if (index === -1) return;
-    const lead = candidates[index];
-    lead.image = images[index];
+    let lead = linked.slice(0, 3).find((item) => item.image);
+    if (!lead) {
+      const unfetched = linked.filter((item) => item.article === undefined);
+      const candidates = unfetched.slice(0, Math.max(0, Math.min(perSection, (env.requests?.left ?? Infinity) - reserve)));
+      env.requests?.take(candidates.length);
+      const images = await Promise.all(candidates.map((item) => fetchImage(item.url)));
+      const index = images.findIndex(Boolean);
+      if (index === -1) return;
+      lead = candidates[index];
+      lead.image = images[index];
+    }
     items.splice(items.indexOf(lead), 1);
     items.unshift(lead);
   }));
@@ -642,7 +732,9 @@ export async function runPaper(env, { force = false } = {}) {
     const sections = results.map((section) => filled.find((s) => s.section === section));
 
     // Keep enough requests back for the Drive upload (printing, folder, file).
-    await addImages(env, sections, env.PAPER_DRIVE_FOLDER ? 6 : 1);
+    const reserve = env.PAPER_DRIVE_FOLDER ? 6 : 1;
+    await addArticles(env, sections, reserve);
+    await addImages(env, sections, reserve);
     const html = renderPaper(env, date, sections);
     const content = JSON.stringify(sections.filter((s) => s.items).map(({ section, items }) => ({
       id: section.id, title: section.title, items: items.map(({ headline, url }) => ({ headline, url }))
