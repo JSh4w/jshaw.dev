@@ -335,7 +335,7 @@ export function paperPage({ sections, issues, google, notes, message, budget }) 
       ${kindSelect(section?.kind || "web")}
       <input name="items" type="number" min="1" max="10" value="${section?.items || 4}" title="Max items">
       <input name="words" type="number" min="20" max="1000" value="${section?.words || 150}" title="Max words">
-      <input name="query" value="${escapeHtml(section?.query || "")}" placeholder="Gmail search (newsletter sections), e.g. from:semianalysis newer_than:3d">
+      <input name="query" value="${escapeHtml(section?.query || "")}" placeholder="Gmail search (TLDR and newsletter sections), e.g. from:alphasignal newer_than:3d">
       <textarea name="prompt" placeholder="What should this section cover?" required>${escapeHtml(section?.prompt || "")}</textarea>
       <div class="actions">
         <button>${section ? "Save" : "Add section"}</button>
@@ -359,7 +359,7 @@ export function paperPage({ sections, issues, google, notes, message, budget }) 
     <p class="muted">Built at 07:00 London time. Today's PDF is always at <a href="/paper/latest.pdf">/paper/latest.pdf</a>.
       Claude usage is capped at $${escapeHtml(budget)} a day.
       Web sections are researched by Claude Haiku with web search; email sections summarise the last day of Gmail;
-      TLDR sections pick stories from recent TLDR newsletters;
+      TLDR sections pick stories from link-digest newsletters matching their Gmail search (TLDR, AlphaSignal);
       newsletter sections print the emails matching their Gmail search (e.g. SemiAnalysis) in full;
       every linked story's full text goes at the back, as many as the run's requests allow;
       Course sections are web sections that also read your latest Obsidian learning notes

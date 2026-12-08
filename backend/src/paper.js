@@ -257,9 +257,11 @@ const PICKS_SCHEMA = {
 // the weekend, so Monday still finds Friday's), let Haiku pick
 // the stories that fit the brief, then fetch each story's full text.
 async function fillTldr(anthropic, section, env, history) {
-  const emails = await fullEmails(env, "from:tldrnewsletter.com newer_than:3d", 6);
+  // Any link-digest newsletter works the same way (TLDR, AlphaSignal, ...): the
+  // section's Gmail search says which, TLDR's by default.
+  const emails = await fullEmails(env, section.query || "from:tldrnewsletter.com newer_than:3d", 6);
   if (!emails.length) {
-    return [{ headline: "No TLDR", body: "No TLDR newsletter arrived in the last three days.", source: "", url: "" }];
+    return [{ headline: "Nothing new", body: `No newsletter matching "${section.query || "from:tldrnewsletter.com"}" arrived in the last three days.`, source: "", url: "" }];
   }
 
   const links = new Set();
