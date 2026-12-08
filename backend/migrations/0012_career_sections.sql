@@ -39,34 +39,32 @@ CREATE TABLE IF NOT EXISTS reading_list (
 
 -- Picks up after MATMUL/Reading (FP8, MX, TPU, Roofline, Kung, SCALE-Sim, Sze et
 -- al.), leaning towards comparing architectures and towards build sessions 05–08.
-INSERT INTO reading_list (position, title, authors, year, why)
-SELECT * FROM (
-  SELECT 1, 'Eyeriss: A Spatial Architecture for Energy-Efficient Dataflow for Convolutional Neural Networks',
-    'Chen, Emer and Sze', 2016, 'Row-stationary dataflow against your weight-stationary array: the "new architecture" stretch goal.'
-  UNION ALL SELECT 2, 'MAESTRO: Understanding Reuse, Performance, and Hardware Cost of DNN Dataflows',
-    'Kwon et al.', 2019, 'An analytical cost model for dataflows: the shape of build sessions 05 and 06.'
-  UNION ALL SELECT 3, 'Timeloop: A Systematic Approach to DNN Accelerator Evaluation',
-    'Parashar et al.', 2019, 'How mapping search and performance modelling are done for real accelerators.'
-  UNION ALL SELECT 4, 'Gemmini: Enabling Systematic Deep-Learning Architecture Evaluation via Full-Stack Integration',
-    'Genc et al.', 2021, 'An open systolic-array generator: the closest published relative of matmul-accel.'
-  UNION ALL SELECT 5, 'Efficiently Scaling Transformer Inference',
-    'Pope et al.', 2023, 'Prefill versus decode, partitioning and the memory wall: the backbone of session 08.'
-  UNION ALL SELECT 6, 'Accel-Sim: An Extensible Simulation Framework for Validated GPU Modeling',
-    'Khairy et al.', 2020, 'Correlating a model against real hardware: Stage 2 of your plan, and the modelling job itself.'
-  UNION ALL SELECT 7, 'Think Fast: A Tensor Streaming Processor (TSP) for Accelerating Deep Learning Workloads',
-    'Abts et al.', 2020, 'Groq''s deterministic, compiler-scheduled design: a very different answer to the same problem.'
-  UNION ALL SELECT 8, 'TPU v4: An Optically Reconfigurable Supercomputer for Machine Learning with Hardware Support for Embeddings',
-    'Jouppi et al.', 2023, 'Where the TPU went after the 2017 paper you have read, and why.'
-  UNION ALL SELECT 9, 'Dissecting the NVIDIA Volta GPU Architecture via Microbenchmarking',
-    'Jia et al.', 2018, 'How to measure real hardware to calibrate a model.'
-  UNION ALL SELECT 10, 'Plasticine: A Reconfigurable Architecture for Parallel Patterns',
-    'Prabhakar et al.', 2017, 'Reconfigurable dataflow (the roots of SambaNova): another architecture family.'
-  UNION ALL SELECT 11, 'FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness',
-    'Dao et al.', 2022, 'Roofline thinking applied to one kernel: data movement, not FLOPs, sets the speed.'
-  UNION ALL SELECT 12, 'Efficient Memory Management for Large Language Model Serving with PagedAttention',
-    'Kwon et al.', 2023, 'The serving side of inference that Modal and Baseten live on.'
-)
-WHERE NOT EXISTS (SELECT 1 FROM reading_list);
+-- A multi-row VALUES, since D1 caps how many terms one compound SELECT may have.
+INSERT INTO reading_list (position, title, authors, year, why) VALUES
+  (1, 'Eyeriss: A Spatial Architecture for Energy-Efficient Dataflow for Convolutional Neural Networks',
+    'Chen, Emer and Sze', 2016, 'Row-stationary dataflow against your weight-stationary array: the "new architecture" stretch goal.'),
+  (2, 'MAESTRO: Understanding Reuse, Performance, and Hardware Cost of DNN Dataflows',
+    'Kwon et al.', 2019, 'An analytical cost model for dataflows: the shape of build sessions 05 and 06.'),
+  (3, 'Timeloop: A Systematic Approach to DNN Accelerator Evaluation',
+    'Parashar et al.', 2019, 'How mapping search and performance modelling are done for real accelerators.'),
+  (4, 'Gemmini: Enabling Systematic Deep-Learning Architecture Evaluation via Full-Stack Integration',
+    'Genc et al.', 2021, 'An open systolic-array generator: the closest published relative of matmul-accel.'),
+  (5, 'Efficiently Scaling Transformer Inference',
+    'Pope et al.', 2023, 'Prefill versus decode, partitioning and the memory wall: the backbone of session 08.'),
+  (6, 'Accel-Sim: An Extensible Simulation Framework for Validated GPU Modeling',
+    'Khairy et al.', 2020, 'Correlating a model against real hardware: Stage 2 of your plan, and the modelling job itself.'),
+  (7, 'Think Fast: A Tensor Streaming Processor (TSP) for Accelerating Deep Learning Workloads',
+    'Abts et al.', 2020, 'Groq''s deterministic, compiler-scheduled design: a very different answer to the same problem.'),
+  (8, 'TPU v4: An Optically Reconfigurable Supercomputer for Machine Learning with Hardware Support for Embeddings',
+    'Jouppi et al.', 2023, 'Where the TPU went after the 2017 paper you have read, and why.'),
+  (9, 'Dissecting the NVIDIA Volta GPU Architecture via Microbenchmarking',
+    'Jia et al.', 2018, 'How to measure real hardware to calibrate a model.'),
+  (10, 'Plasticine: A Reconfigurable Architecture for Parallel Patterns',
+    'Prabhakar et al.', 2017, 'Reconfigurable dataflow (the roots of SambaNova): another architecture family.'),
+  (11, 'FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness',
+    'Dao et al.', 2022, 'Roofline thinking applied to one kernel: data movement, not FLOPs, sets the speed.'),
+  (12, 'Efficient Memory Management for Large Language Model Serving with PagedAttention',
+    'Kwon et al.', 2023, 'The serving side of inference that Modal and Baseten live on.');
 
 -- The build leads the paper.
 INSERT INTO paper_sections (position, kind, title, prompt, words, items)
