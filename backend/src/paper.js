@@ -27,7 +27,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import puppeteer from "@cloudflare/puppeteer";
 import { recentEmails, fullEmails, uploadPdf, googleConnected, findDriveFile, downloadDriveFile } from "./google.js";
 import { recentNotes } from "./notes.js";
-import { newsletterText, unwrapLink, fetchArticle, fetchImage, extractArticle } from "./articles.js";
+import { newsletterText, unwrapLink, resolveLink, fetchArticle, fetchImage, extractArticle } from "./articles.js";
 
 const MODEL = "claude-haiku-5-5";
 
@@ -222,9 +222,17 @@ async function fillWeb(anthropic, section, today, history, extra = "") {
   return toItems(anthropic, section, textOf(message), history, urls);
 }
 
+// Automated mail that never needs me: one-time codes and sign-up notices.
+const AUTOMATED = /\b(log[- ]?in|sign[- ]?in|verification|security|one[- ]?time|access) code\b|\b(confirm|verify) your (subscription|email|account)\b|^(welcome to|thanks for (subscribing|signing up)|you're subscribed)/i;
+
 async function fillEmail(anthropic, section, env, history) {
-  const emails = await recentEmails(env, 25);
-  if (!emails.length) return [{ headline: "Nothing new", body: "No inbox mail in the last day.", source: "", url: "" }];
+  // Senders that have their own section (the from: in TLDR and newsletter
+  // sections' Gmail searches) are left to those sections.
+  const { results } = await env.DB.prepare("SELECT query FROM paper_sections WHERE query != ''").all();
+  const covered = results.flatMap(({ query }) => [...query.matchAll(/from:(\S+)/gi)].map((m) => m[1].toLowerCase()));
+  const emails = (await recentEmails(env, 25)).filter((e) =>
+    !AUTOMATED.test(e.subject) && !covered.some((sender) => e.from.toLowerCase().includes(sender)));
+  if (!emails.length) return [{ headline: "Nothing new", body: "No inbox mail that needs you in the last day.", source: "", url: "" }];
 
   const list = emails.map((e, i) =>
     `${i + 1}. ${e.unread ? "[unread] " : ""}From: ${e.from}\n   Subject: ${e.subject}\n   ${e.snippet}`
@@ -281,9 +289,14 @@ async function fillTldr(anthropic, section, env, history) {
     `job or TLDR links), and do not pick anything already covered.` + historyNote(history) +
     `\n\nNewsletters:\n${texts.join("\n\n").slice(0, 150000)}`);
 
-  const chosen = picks
+  // Tracker links (AlphaSignal's, TLDR's short links) are followed to the real
+  // page, so the paper links there and the repeat check sees the real URL.
+  const picked = picks
     .map((pick) => ({ ...pick, url: unwrapLink(pick.url) }))
-    .filter((pick) => pick.url && links.has(pick.url) && !seen.has(pick.url))
+    .filter((pick) => pick.url && links.has(pick.url))
+    .slice(0, section.items + 2);
+  const chosen = (await Promise.all(picked.map(async (pick) => ({ ...pick, url: await resolveLink(env, pick.url) || pick.url }))))
+    .filter((pick) => !seen.has(pick.url))
     .slice(0, section.items);
 
   // Their full text is fetched later with every other linked story (addArticles).

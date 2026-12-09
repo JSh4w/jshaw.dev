@@ -91,6 +91,36 @@ async function getPage(env, url, timeout) {
   return null;
 }
 
+// Click trackers and link shorteners that hide the real URL behind a redirect
+// (unlike TLDR's /CL0/ links and Substack's, which carry it inside).
+const TRACKER = /(^|\.)(app\.alphasignal\.ai|links\.tldrnewsletter\.com|link\.mail\.beehiiv\.com|list-manage\.com|sendgrid\.net|t\.co|bit\.ly|lnkd\.in)$/i;
+
+export const isTracker = (url) => { try { return TRACKER.test(new URL(url).hostname); } catch { return false; } };
+
+// Follows a tracker's redirects until they leave the tracker, without fetching
+// the page they land on, and returns that URL without utm_* tags. Returns the
+// URL unchanged if it is not a tracker, or null if the trail cannot be followed.
+export async function resolveLink(env, url) {
+  let current = url;
+  for (let hop = 0; hop < 5 && isTracker(current); hop++) {
+    if (env.requests && env.requests.left <= env.requests.floor) return null;
+    env.requests?.take();
+    try {
+      const response = await fetch(current, {
+        headers: { "User-Agent": BROWSER_UA, Accept: "text/html" },
+        redirect: "manual",
+        signal: AbortSignal.timeout(8000)
+      });
+      const location = response.headers.get("Location");
+      if (!(response.status >= 300 && response.status < 400 && location)) return null;
+      current = new URL(location, current).href;
+    } catch {
+      return null;
+    }
+  }
+  return isTracker(current) ? null : unwrapLink(current);
+}
+
 // The article's paragraphs, found with Mozilla Readability (the engine behind
 // Firefox's Reader View, and the JavaScript counterpart of newspaper4k's and
 // news-please's extractors) running on linkedom, a DOM that works in Workers.
