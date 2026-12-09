@@ -125,6 +125,7 @@ class Requests {
   constructor(limit) {
     this.limit = limit;
     this.used = 0;
+    this.floor = 0;   // optional fetches stop when only this many are left
   }
   take(n = 1) { this.used += n; }
   get left() { return this.limit - this.used; }
@@ -524,6 +525,8 @@ async function addArticles(env, sections, reserve) {
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(6, todo.length) }, async () => {
     while (next < todo.length) {
+      // Stop, leaving the rest as summaries, once the requests run short.
+      if (env.requests && env.requests.left <= env.requests.floor + 1) return;
       const item = todo[next++];
       const { paragraphs, image } = await fetchArticle(env, item.url);
       item.article = paragraphs;
@@ -548,8 +551,7 @@ async function addImages(env, sections, reserve) {
     if (!lead) {
       const unfetched = linked.filter((item) => item.article === undefined);
       const candidates = unfetched.slice(0, Math.max(0, Math.min(perSection, (env.requests?.left ?? Infinity) - reserve)));
-      env.requests?.take(candidates.length);
-      const images = await Promise.all(candidates.map((item) => fetchImage(item.url)));
+      const images = await Promise.all(candidates.map((item) => fetchImage(env, item.url)));
       const index = images.findIndex(Boolean);
       if (index === -1) return;
       lead = candidates[index];
@@ -827,7 +829,10 @@ export async function runPaper(env, { force = false } = {}) {
     const sections = results.map((section) => filled.find((s) => s.section === section));
 
     // Keep enough requests back for the Drive upload (printing, folder, file).
-    const reserve = env.PAPER_DRIVE_FOLDER ? 6 : 1;
+    // Optional fetches (articles, pictures) stop with this many requests left,
+    // for the Drive upload and a margin for anything uncounted.
+    const reserve = (env.PAPER_DRIVE_FOLDER ? 8 : 0) + 3;
+    env.requests.floor = reserve;
     await addArticles(env, sections, reserve);
     await addImages(env, sections, reserve);
     const html = renderPaper(env, date, sections);
@@ -836,15 +841,21 @@ export async function runPaper(env, { force = false } = {}) {
     })));
     // Optional: also upload to Google Drive, if PAPER_DRIVE_FOLDER is set.
     // Otherwise the PDF is made when /paper/latest.pdf is opened.
+    // A failed upload still keeps the issue; /paper/latest.pdf prints it anyway.
     let driveId = null;
+    let note = null;
     if (env.PAPER_DRIVE_FOLDER && await googleConnected(env)) {
-      driveId = await uploadPdf(env, env.PAPER_DRIVE_FOLDER, `${PAPER_NAME} ${date}.pdf`, await printPdf(env, html));
+      try {
+        driveId = await uploadPdf(env, env.PAPER_DRIVE_FOLDER, `${PAPER_NAME} ${date}.pdf`, await printPdf(env, html));
+      } catch (error) {
+        note = `Built, but not uploaded to Drive: ${error.message}`;
+      }
     }
 
     await env.DB.prepare(
-      `UPDATE paper_issues SET status = 'done', html = ?2, drive_id = ?3, error = NULL, updated_at = ?4,
+      `UPDATE paper_issues SET status = 'done', html = ?2, drive_id = ?3, error = ?7, updated_at = ?4,
        content = ?5, cost_usd = ?6 WHERE date = ?1`
-    ).bind(date, html, driveId, now(), content, budget.spent).run();
+    ).bind(date, html, driveId, now(), content, budget.spent, note).run();
     return { date, driveId, cost: budget.spent };
   } catch (error) {
     await env.DB.prepare("UPDATE paper_issues SET status = 'failed', error = ?2, updated_at = ?3, cost_usd = ?4 WHERE date = ?1")
