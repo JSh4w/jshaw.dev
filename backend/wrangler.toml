@@ -44,10 +44,11 @@ PAPER_FONT_SIZE = "6.2pt"
 # The most the paper may spend on the Claude API in a day, in US dollars
 # (tokens plus web searches, every run that day included). About 80p.
 PAPER_DAILY_BUDGET_USD = "1.00"
-# Outside requests one run may make: 50 on the Workers free plan (beyond that
-# Cloudflare stops the run). On Workers Paid set it to 1000 to bring back up to
-# three picture tries per section and browser retries for script-built articles.
-PAPER_MAX_REQUESTS = "50"
+# Outside requests one run may make. The account is on Workers Paid, which
+# allows 10,000; 1000 is plenty for every story's full text, three picture
+# tries per section and browser retries for script-built pages. On the free
+# plan this must be 50 (beyond that Cloudflare stops the run).
+PAPER_MAX_REQUESTS = "1000"
 # The companion section reads "<this> YYYY-MM-DD.pdf" from Google Drive: the
 # PDF the 6:30 Claude scheduled task saves.
 PAPER_COMPANION_PDF = "The Daily Jonty"
