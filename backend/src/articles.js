@@ -67,6 +67,30 @@ export function newsletterText(html) {
 const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
+// Fetches a web page, following redirects one hop at a time. Cloudflare counts
+// every hop as a request, so each is counted here, and none is made once the
+// run is down to the requests it keeps back (env.requests.floor) for the steps
+// that must still happen. Returns { response, url } or null.
+async function getPage(env, url, timeout) {
+  let current = url;
+  for (let hop = 0; hop < 5; hop++) {
+    if (env.requests && env.requests.left <= env.requests.floor) return null;
+    env.requests?.take();
+    const response = await fetch(current, {
+      headers: { "User-Agent": BROWSER_UA, Accept: "text/html", "Accept-Language": "en-GB,en;q=0.9" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeout)
+    });
+    const location = response.headers.get("Location");
+    if (response.status >= 300 && response.status < 400 && location) {
+      current = new URL(location, current).href;
+      continue;
+    }
+    return { response, url: current };
+  }
+  return null;
+}
+
 // The article's paragraphs, found with Mozilla Readability (the engine behind
 // Firefox's Reader View, and the JavaScript counterpart of newspaper4k's and
 // news-please's extractors) running on linkedom, a DOM that works in Workers.
@@ -78,9 +102,8 @@ const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537
 export async function fetchArticle(env, url, maxWords = 2500) {
   let paragraphs = [];
   let image = null;
-  env.requests?.take();
   try {
-    ({ paragraphs, image } = await fetchParagraphs(url));
+    ({ paragraphs, image } = await fetchParagraphs(env, url));
   } catch { /* fall through to the browser */ }
 
   // A browser session costs several requests, so it is only tried when the
@@ -154,14 +177,11 @@ function previewImage(document, url) {
   }
 }
 
-async function fetchParagraphs(url) {
-  const response = await fetch(url, {
-    headers: { "User-Agent": BROWSER_UA, Accept: "text/html", "Accept-Language": "en-GB,en;q=0.9" },
-    redirect: "follow",
-    signal: AbortSignal.timeout(15000)
-  });
-  if (!response.ok || !(response.headers.get("Content-Type") || "").includes("html")) return { paragraphs: [], image: null };
-  return extractArticle(await response.text(), response.url || url);
+async function fetchParagraphs(env, url) {
+  const page = await getPage(env, url, 15000);
+  const response = page?.response;
+  if (!response?.ok || !(response.headers.get("Content-Type") || "").includes("html")) return { paragraphs: [], image: null };
+  return extractArticle(await response.text(), page.url);
 }
 
 async function renderParagraphs(env, url) {
@@ -179,14 +199,11 @@ async function renderParagraphs(env, url) {
 
 // The picture a page offers for link previews (og:image, else twitter:image),
 // as an absolute https URL, or null. Only the <head> is read, so it is quick.
-export async function fetchImage(url) {
+export async function fetchImage(env, url) {
   try {
-    const response = await fetch(url, {
-      headers: { "User-Agent": BROWSER_UA, Accept: "text/html", "Accept-Language": "en-GB,en;q=0.9" },
-      redirect: "follow",
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!response.ok || !(response.headers.get("Content-Type") || "").includes("html")) return null;
+    const page = await getPage(env, url, 8000);
+    const response = page?.response;
+    if (!response?.ok || !(response.headers.get("Content-Type") || "").includes("html")) return null;
 
     const found = {};
     const meta = {
@@ -202,7 +219,7 @@ export async function fetchImage(url) {
 
     const raw = found["og:image:secure_url"] || found["og:image"] || found["twitter:image"] || found["twitter:image:src"];
     if (!raw) return null;
-    const image = new URL(decodeEntities(raw), response.url);
+    const image = new URL(decodeEntities(raw), page.url);
     if (image.protocol === "http:") image.protocol = "https:";
     return image.protocol === "https:" ? image.href : null;
   } catch {
