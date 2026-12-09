@@ -9,6 +9,12 @@ compatibility_flags = ["nodejs_compat"]
 [triggers]
 crons = ["0 6 * * *", "0 7 * * *"]
 
+# CPU time per run, in milliseconds. Workers Paid allows up to 300,000 (the
+# default is 30,000); a run that fetches and parses every story's full text
+# needs more than the default. Remove this on the free plan, which caps it.
+[limits]
+cpu_ms = 120000
+
 # Browser Rendering, for printing the paper to PDF.
 [browser]
 binding = "BROWSER"
