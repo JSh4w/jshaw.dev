@@ -319,7 +319,10 @@ const SUMMARIES_SCHEMA = {
 async function fillNewsletter(anthropic, section, env, history) {
   if (!section.query) throw new Error("Set this section's Gmail search, e.g. from:semianalysis newer_than:3d");
   const seen = new Set(history.map((h) => h.headline));
-  const emails = (await fullEmails(env, section.query, section.items)).filter((e) => !seen.has(e.subject));
+  // Sign-up mail (welcome, confirm or verify your subscription) is not a post.
+  const signUp = /^(welcome to|thanks for subscribing|you're subscribed)|\b(confirm|verify) your (subscription|email)|\b(log[- ]?in|sign[- ]?in) code\b/i;
+  const emails = (await fullEmails(env, section.query, section.items))
+    .filter((e) => !seen.has(e.subject) && !signUp.test(e.subject));
   if (!emails.length) return [{ headline: "Nothing new", body: `No new emails match "${section.query}".`, source: "", url: "" }];
 
   const posts = emails.map((email) => {
@@ -737,8 +740,11 @@ export function renderPaper(env, date, sections) {
   .error { font-style: italic; }
 
   .articles { break-before: page; }
-  .full { margin-bottom: 6mm; }
-  .full + .full { break-before: page; }
+  .full { margin-bottom: 4mm; }
+  /* Articles run on one after another, each under a rule, so short ones do not leave half-empty pages. */
+  .full + .full { border-top: 1.5px solid #000; padding-top: 3mm; }
+  .full figure img { max-height: 32mm; }
+  .full h3, .full > .src { break-after: avoid; }
   .full h3 { font-size: 18pt; font-weight: 800; line-height: 1.02; letter-spacing: -0.01em; }
   .full > .src { margin-bottom: 2mm; }
   .text p + p { text-indent: 3mm; }
