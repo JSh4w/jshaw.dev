@@ -496,9 +496,10 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) =>
 const safeUrl = (url) => /^https?:\/\//i.test(url || "") ? escapeHtml(url) : "";
 
 // Sized to the tablet's screen (PAPER_WIDTH x PAPER_HEIGHT in wrangler.toml)
-// and set like a traditional British broadsheet: everything in a Times-style
-// serif (Tinos, drawn to Times New Roman's metrics, which Browser Rendering's
-// Chromium lacks), a capitals masthead between rules, tight bold headlines,
+// and set in the style of the Sunday Times: a blackletter masthead
+// (UnifrakturMaguntia) between rules, and text and headlines in Newsreader, a
+// newspaper face close to the Times' own Times Modern (which is not free to
+// use), with its optical sizes giving sturdy text and tight bold headlines,
 // justified two-column text with a rule between the columns, and each news
 // section led by a full-width story with its picture, in greyscale for e-ink.
 // Everything links: the contents jumps to each section and full article,
@@ -519,8 +520,11 @@ function bodyPoints(value) {
 const scaleStyle = (html, factor) => html.replace(/<style>[\s\S]*?<\/style>/, (css) =>
   css.replace(/(\d+(?:\.\d+)?)pt\b/g, (_, n) => `${+(Number(n) * factor).toFixed(2)}pt`));
 
-const FONTS = "https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap";
-const SERIF = `"Tinos", "Times New Roman", Times, serif`;
+const FONTS = "https://fonts.googleapis.com/css2?family=UnifrakturMaguntia" +
+  "&family=Newsreader:ital,opsz,wght@0,6..72,400..800;1,6..72,400..800&display=swap";
+const SERIF = `"Newsreader", "Times New Roman", Times, serif`;
+const BLACKLETTER = `"UnifrakturMaguntia", "Old English Text MT", ${SERIF}`;
+export const PAPER_NAME = "The Daily Shaw";
 
 export function renderPaper(env, date, sections) {
   const width = env.PAPER_WIDTH || "125mm";
@@ -591,7 +595,7 @@ export function renderPaper(env, date, sections) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Morning · ${escapeHtml(day)}</title>
+<title>${PAPER_NAME} · ${escapeHtml(day)}</title>
 <link rel="stylesheet" href="${FONTS}">
 <style>
   @page { size: ${width} ${height}; margin: 6mm 6mm 7mm; }
@@ -602,10 +606,10 @@ export function renderPaper(env, date, sections) {
   @media screen { body { padding: 6mm; } }
   a { color: #000; text-decoration: none; }
 
-  /* Masthead: capitals between a thin rule and a thick-and-thin rule. */
+  /* Masthead: blackletter between a thin rule and a thick-and-thin rule. */
   header { text-align: center; margin-bottom: 3mm; }
-  header h1 { font: 700 27pt/1 ${SERIF}; text-transform: uppercase; letter-spacing: 0.06em;
-              border-top: 0.5px solid #000; padding-top: 2mm; margin: 0 0 1.5mm; }
+  header h1 { font: 400 31pt/1.05 ${BLACKLETTER}; letter-spacing: 0.01em;
+              border-top: 0.5px solid #000; padding-top: 1.8mm; margin: 0 0 1.5mm; }
   .dateline { display: flex; justify-content: space-between; gap: 2mm;
               border-top: 2px solid #000; border-bottom: 0.5px solid #000;
               padding: 0.7mm 0 0.6mm; font: italic 7pt/1.2 ${SERIF}; font-variant: small-caps;
@@ -630,9 +634,9 @@ export function renderPaper(env, date, sections) {
   .cols { columns: 2; column-gap: 4mm; column-rule: 0.5px solid #000; }
   .item { break-inside: avoid; margin-bottom: 2.5mm; }
   .cols .item + .item { padding-top: 1mm; }
-  h3 { font: 700 11pt/1.08 ${SERIF}; letter-spacing: -0.01em; margin: 0 0 1mm; break-after: avoid; }
+  h3 { font: 700 11pt/1.08 ${SERIF}; letter-spacing: -0.005em; margin: 0 0 1mm; break-after: avoid; }
   .lead { margin-bottom: 3mm; padding-bottom: 2.5mm; border-bottom: 0.5px solid #000; }
-  .lead h3 { font-size: 18pt; line-height: 1.02; letter-spacing: -0.015em; margin-bottom: 1.5mm; }
+  .lead h3 { font-size: 18pt; font-weight: 800; line-height: 1.02; letter-spacing: -0.01em; margin-bottom: 1.5mm; }
   .lead p { font-size: 10.5pt; line-height: 1.28; }
   figure { margin: 0 0 1.8mm; }
   figure img { display: block; width: 100%; max-height: 45mm; object-fit: cover;
@@ -645,7 +649,7 @@ export function renderPaper(env, date, sections) {
   .articles { break-before: page; }
   .full { margin-bottom: 6mm; }
   .full + .full { break-before: page; }
-  .full h3 { font-size: 18pt; line-height: 1.02; letter-spacing: -0.015em; }
+  .full h3 { font-size: 18pt; font-weight: 800; line-height: 1.02; letter-spacing: -0.01em; }
   .full > .src { margin-bottom: 2mm; }
   .text p + p { text-indent: 3mm; }
   .text p:first-child::first-letter { float: left; font: 700 29pt/0.78 ${SERIF};
@@ -654,7 +658,7 @@ export function renderPaper(env, date, sections) {
 </style>
 </head>
 <body>
-<header><h1>The Morning</h1>
+<header><h1>${PAPER_NAME}</h1>
 <div class="dateline"><span>${escapeHtml(day)}</span><span>London</span>
 <span>${escapeHtml(london(new Date(), { hour: "2-digit", minute: "2-digit" }))}</span></div></header>
 <nav id="contents"><b>In this issue</b><ul>${contents}${articles.length ? `<li><a href="#${articles[0].articleId}">Full articles</a></li>` : ""}</ul></nav>
@@ -751,7 +755,7 @@ export async function runPaper(env, { force = false } = {}) {
     let note = null;
     if (env.PAPER_DRIVE_FOLDER && await googleConnected(env)) {
       try {
-        driveId = await uploadPdf(env, env.PAPER_DRIVE_FOLDER, `The Morning ${date}.pdf`, await printPdf(env, html));
+        driveId = await uploadPdf(env, env.PAPER_DRIVE_FOLDER, `${PAPER_NAME} ${date}.pdf`, await printPdf(env, html));
       } catch (error) {
         note = `Built, but not uploaded to Drive: ${error.message}`;
       }
