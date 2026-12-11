@@ -256,3 +256,13 @@ export async function fetchImage(env, url) {
     return null;
   }
 }
+
+// arXiv papers: the HTML version (arxiv.org/html/<id>, experimental, made
+// for most papers since late 2023) reads far better on the tablet than the
+// PDF or the abstract page. Given an arXiv abstract, PDF or HTML link, returns
+// { html, abs } for the paper, or null for any other link.
+export function arxivLinks(url) {
+  const id = String(url || "").match(
+    /^https?:\/\/(?:www\.|export\.)?arxiv\.org\/(?:abs|pdf|html)\/((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?)(?:\.pdf)?\/?(?:[?#].*)?$/i)?.[1];
+  return id ? { html: `https://arxiv.org/html/${id}`, abs: `https://arxiv.org/abs/${id}` } : null;
+}

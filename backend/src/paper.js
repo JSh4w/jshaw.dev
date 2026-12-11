@@ -29,7 +29,7 @@ import { PDFDocument, PDFName, PDFDict, PDFHexString } from "pdf-lib";
 import { parseHTML } from "linkedom";
 import { recentEmails, fullEmails, uploadPdf, googleConnected, findDriveFile, downloadDriveFile } from "./google.js";
 import { recentNotes } from "./notes.js";
-import { newsletterText, unwrapLink, resolveLink, fetchArticle, fetchImage, extractArticle } from "./articles.js";
+import { newsletterText, unwrapLink, resolveLink, fetchArticle, fetchImage, extractArticle, arxivLinks } from "./articles.js";
 
 const MODEL = "claude-haiku-5-5";
 
@@ -532,6 +532,15 @@ function fillSection(env, anthropic, section, today, history, date) {
 // stories whose text was fetched need no separate request for a picture.
 // Stories with text already (newsletters) and links to Drive are skipped.
 async function addArticles(env, sections, reserve) {
+  // arXiv papers link to their HTML version, falling back to the abstract
+  // page below if a paper has none.
+  for (const { items } of sections) {
+    for (const item of items || []) {
+      const arxiv = arxivLinks(item.url);
+      if (arxiv) Object.assign(item, { url: arxiv.html, arxivAbs: arxiv.abs });
+    }
+  }
+
   const queue = [...sections]
     .sort((a, b) => (b.section.kind === "tldr") - (a.section.kind === "tldr"))
     .flatMap(({ section, items }) => section.kind === "email" ? [] : (items || []))
@@ -549,6 +558,7 @@ async function addArticles(env, sections, reserve) {
       const { paragraphs, image } = await fetchArticle(env, item.url);
       item.article = paragraphs;
       if (image) item.image = image;
+      if (!paragraphs.length && item.arxivAbs) item.url = item.arxivAbs;
     }
   }));
 }
