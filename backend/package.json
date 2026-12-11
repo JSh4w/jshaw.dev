@@ -17,6 +17,7 @@
     "@anthropic-ai/sdk": "^1.16.0",
     "@cloudflare/puppeteer": "^2.0.1",
     "@mozilla/readability": "^0.6.0",
-    "linkedom": "^0.18.15"
+    "linkedom": "^0.18.15",
+    "pdf-lib": "^1.17.1"
   }
 }

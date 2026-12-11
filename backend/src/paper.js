@@ -25,6 +25,8 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import puppeteer from "@cloudflare/puppeteer";
+import { PDFDocument, PDFName, PDFDict, PDFHexString } from "pdf-lib";
+import { parseHTML } from "linkedom";
 import { recentEmails, fullEmails, uploadPdf, googleConnected, findDriveFile, downloadDriveFile } from "./google.js";
 import { recentNotes } from "./notes.js";
 import { newsletterText, unwrapLink, resolveLink, fetchArticle, fetchImage, extractArticle } from "./articles.js";
@@ -794,9 +796,54 @@ export async function printPdf(env, html) {
         if (!img.complete || !img.naturalWidth) img.parentNode.remove();
       });
     });
-    return await page.pdf({ preferCSSPageSize: true, printBackground: true });
+    // outline: bookmarks from the headings (masthead, sections, stories), so
+    // the tablet's contents sidebar can jump to each one.
+    const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true, outline: true, tagged: true });
+    return await cleanOutline(pdf, headingTitles(html));
   } finally {
     await browser.close();
+  }
+}
+
+// Each heading's text as it should read in the bookmarks: without the ↑ back
+// to the contents, with spaces tidied.
+export function headingTitles(html) {
+  const { document } = parseHTML(html);
+  return [...document.querySelectorAll("h1, h2, h3")].map((heading) => {
+    heading.querySelectorAll(".up").forEach((el) => el.remove());
+    return heading.textContent.replace(/\s+/g, " ").trim();
+  }).filter(Boolean);
+}
+
+// Chrome titles each bookmark with its heading's text but drops the space
+// wherever the heading wraps onto a new line ("signing byFriday"), and keeps
+// the ↑. Each title is swapped for the heading it came from, matched with
+// spaces and arrows ignored. A PDF that cannot be read is returned unchanged.
+export async function cleanOutline(pdf, titles) {
+  const key = (text) => text.replace(/[\s↑]+/g, "");
+  const byKey = new Map(titles.map((title) => [key(title), title]));
+  try {
+    const doc = await PDFDocument.load(pdf, { updateMetadata: false });
+    const outlines = doc.catalog.lookupMaybe(PDFName.of("Outlines"), PDFDict);
+    if (!outlines) return pdf;
+    let changed = false;
+    const walk = (first) => {
+      for (let item = first, guard = 0; item instanceof PDFDict && guard < 5000; guard++) {
+        const raw = item.lookup(PDFName.of("Title"));
+        const title = raw?.decodeText?.();
+        const clean = title && byKey.get(key(title));
+        if (clean && clean !== title) {
+          item.set(PDFName.of("Title"), PDFHexString.fromText(clean));
+          changed = true;
+        }
+        walk(item.lookupMaybe(PDFName.of("First"), PDFDict));
+        item = item.lookupMaybe(PDFName.of("Next"), PDFDict);
+      }
+    };
+    walk(outlines.lookupMaybe(PDFName.of("First"), PDFDict));
+    return changed ? await doc.save({ useObjectStreams: false }) : pdf;
+  } catch {
+    return pdf;
   }
 }
 
