@@ -41,11 +41,16 @@ const PAPER_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512
   `<text x="256" y="350" font-family="Georgia, 'Times New Roman', serif" font-size="300" font-weight="700" fill="#fff" text-anchor="middle">DS</text></svg>`;
 
 // What an issue page gets when read on screen rather than printed: the
-// home-screen manifest, and a full-screen button (hidden in print, once full
+// home-screen manifest, a full-screen button (hidden in print, once full
 // screen, and when opened from the home-screen icon, which is full screen
-// already). Added as the page is served, so older issues get it too and the
-// stored page, which is also what the PDF is printed from, stays as it is.
-function forScreen(page) {
+// already), and scaling: the page is laid out at the PDF's page width
+// (PAPER_WIDTH, with the PDF's margins) and zoomed to the screen's width, so
+// on the tablet it looks like the PDF filling the screen, not a phone column.
+// Links to websites open in a new tab.
+// Added as the page is served, so older issues get it too and the stored
+// page, which is also what the PDF is printed from, stays as it is.
+function forScreen(page, env) {
+  const width = env.PAPER_WIDTH || "125mm";
   const head = `<link rel="manifest" href="/paper/manifest.webmanifest" crossorigin="use-credentials">
 <meta name="theme-color" content="#000000">
 <style>
@@ -53,6 +58,10 @@ function forScreen(page) {
                 padding: 9px 12px; background: #fff; color: #000; border: 2px solid #000; border-radius: 4px; }
   @media print { #fullscreen { display: none; } }
   @media (display-mode: fullscreen) { #fullscreen { display: none; } }
+  @media screen {
+    html, body { margin: 0; padding: 0; max-width: none; overflow-x: hidden; }
+    #page { width: ${width}; padding: 6mm 6mm 7mm; }
+  }
 </style>`;
   const button = `<button id="fullscreen" type="button" hidden>Full screen</button>
 <script>
@@ -65,8 +74,26 @@ function forScreen(page) {
     document.addEventListener("fullscreenchange", update);
     update();
   })();
+  // Zoom the page so its width is the screen's width, now and whenever the
+  // screen changes (rotation, entering or leaving full screen).
+  (() => {
+    const page = document.getElementById("page");
+    const fit = () => {
+      page.style.zoom = 1;
+      page.style.zoom = document.documentElement.clientWidth / page.offsetWidth;
+    };
+    addEventListener("resize", fit);
+    document.addEventListener("fullscreenchange", () => setTimeout(fit, 50));
+    document.fonts?.ready.then(fit);
+    fit();
+  })();
 </script>`;
-  return page.replace("</head>", `${head}\n</head>`).replace("</body>", `${button}\n</body>`);
+  // Links to websites open in a new tab, so the paper stays where you were;
+  // links within the issue (contents, "Read here", back to the story) do not.
+  return page.replace(/<a href="(https?:\/\/[^"]+)"/g, `<a href="$1" target="_blank" rel="noopener"`)
+    .replace("</head>", `${head}\n</head>`)
+    .replace(/<body([^>]*)>/, `<body$1><div id="page">`)
+    .replace("</body>", `</div>\n${button}\n</body>`);
 }
 const seeOther = (location) => new Response(null, { status: 303, headers: { Location: location } });
 
@@ -207,7 +234,7 @@ async function paperRoutes(request, env, path) {
     const issue = date === "latest"
       ? await env.DB.prepare("SELECT html FROM paper_issues WHERE html IS NOT NULL ORDER BY date DESC LIMIT 1").first()
       : await env.DB.prepare("SELECT html FROM paper_issues WHERE date = ?").bind(date).first();
-    if (issue?.html) return html(forScreen(issue.html));
+    if (issue?.html) return html(forScreen(issue.html, env));
   }
   if (path === "/paper/manifest.webmanifest") {
     return new Response(JSON.stringify(PAPER_MANIFEST), { headers: { "Content-Type": "application/manifest+json" } });
