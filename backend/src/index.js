@@ -24,6 +24,50 @@ const HOSTING = {
 };
 
 const html = (body) => new Response(body, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+
+// "Add to Home screen" on the tablet makes an icon that opens today's paper
+// full screen, with no browser bars.
+const PAPER_MANIFEST = {
+  name: "The Daily Shaw",
+  short_name: "Daily Shaw",
+  start_url: "/paper/latest",
+  scope: "/paper/",
+  display: "fullscreen",
+  background_color: "#ffffff",
+  theme_color: "#000000",
+  icons: [{ src: "/paper/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }]
+};
+const PAPER_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#000"/>` +
+  `<text x="256" y="350" font-family="Georgia, 'Times New Roman', serif" font-size="300" font-weight="700" fill="#fff" text-anchor="middle">DS</text></svg>`;
+
+// What an issue page gets when read on screen rather than printed: the
+// home-screen manifest, and a full-screen button (hidden in print, once full
+// screen, and when opened from the home-screen icon, which is full screen
+// already). Added as the page is served, so older issues get it too and the
+// stored page, which is also what the PDF is printed from, stays as it is.
+function forScreen(page) {
+  const head = `<link rel="manifest" href="/paper/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#000000">
+<style>
+  #fullscreen { position: fixed; top: 8px; right: 8px; z-index: 10; font: 600 15px/1 Georgia, serif;
+                padding: 9px 12px; background: #fff; color: #000; border: 2px solid #000; border-radius: 4px; }
+  @media print { #fullscreen { display: none; } }
+  @media (display-mode: fullscreen) { #fullscreen { display: none; } }
+</style>`;
+  const button = `<button id="fullscreen" type="button" hidden>Full screen</button>
+<script>
+  (() => {
+    const button = document.getElementById("fullscreen");
+    const root = document.documentElement;
+    if (!root.requestFullscreen) return;
+    const update = () => { button.hidden = !!document.fullscreenElement; };
+    button.addEventListener("click", () => root.requestFullscreen({ navigationUI: "hide" }).catch(() => {}));
+    document.addEventListener("fullscreenchange", update);
+    update();
+  })();
+</script>`;
+  return page.replace("</head>", `${head}\n</head>`).replace("</body>", `${button}\n</body>`);
+}
 const seeOther = (location) => new Response(null, { status: 303, headers: { Location: location } });
 
 export default {
@@ -155,10 +199,21 @@ async function paperRoutes(request, env, path) {
     return seeOther("/paper");
   }
 
-  const date = path.match(/^\/paper\/issues\/(\d{4}-\d{2}-\d{2})$/)?.[1];
+  // The issue as a web page, for reading in the tablet's browser, where links
+  // to websites work. /paper/latest is always the newest issue, so one
+  // bookmark (or home-screen icon) always opens today's paper.
+  const date = path === "/paper/latest" ? "latest" : path.match(/^\/paper\/issues\/(\d{4}-\d{2}-\d{2})$/)?.[1];
   if (date) {
-    const issue = await env.DB.prepare("SELECT html FROM paper_issues WHERE date = ?").bind(date).first();
-    if (issue?.html) return html(issue.html);
+    const issue = date === "latest"
+      ? await env.DB.prepare("SELECT html FROM paper_issues WHERE html IS NOT NULL ORDER BY date DESC LIMIT 1").first()
+      : await env.DB.prepare("SELECT html FROM paper_issues WHERE date = ?").bind(date).first();
+    if (issue?.html) return html(forScreen(issue.html));
+  }
+  if (path === "/paper/manifest.webmanifest") {
+    return new Response(JSON.stringify(PAPER_MANIFEST), { headers: { "Content-Type": "application/manifest+json" } });
+  }
+  if (path === "/paper/icon.svg") {
+    return new Response(PAPER_ICON, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
   }
 
   // A two-page PDF with one link inside the document and one to a website, to

@@ -308,6 +308,10 @@ export function extractArticle(html, url) {
   return { blocks: cleaned, image };
 }
 
+// Preview pictures that are a site's logo or stock placeholder, not the story's.
+const LOGO = /logo|favicon|placeholder|default[-_]?(og|share|social|image|thumb)|site[-_]?image|\/brand(ing)?\//i;
+const storyImage = (url) => url && !LOGO.test(url) ? url : null;
+
 // The picture a page offers for link previews (og:image, else twitter:image),
 // as an absolute https URL, or null.
 function previewImage(document, url) {
@@ -317,7 +321,7 @@ function previewImage(document, url) {
   try {
     const image = URL.canParse(raw) ? new URL(raw) : new URL(raw, url);
     if (image.protocol === "http:") image.protocol = "https:";
-    return image.protocol === "https:" ? image.href : null;
+    return image.protocol === "https:" ? storyImage(image.href) : null;
   } catch {
     return null;
   }
@@ -367,7 +371,7 @@ export async function fetchImage(env, url) {
     if (!raw) return null;
     const image = new URL(decodeEntities(raw), page.url);
     if (image.protocol === "http:") image.protocol = "https:";
-    return image.protocol === "https:" ? image.href : null;
+    return image.protocol === "https:" ? storyImage(image.href) : null;
   } catch {
     return null;
   }

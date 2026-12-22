@@ -112,6 +112,22 @@ export function costOf(usage, model = HAIKU) {
     (usage.server_tool_use?.web_search_requests || 0) * SEARCH_PRICE;
 }
 
+// The most a call could cost: its prompt (about 3 characters a token, which
+// overestimates; a PDF counted as 100K tokens, not by its base64 size), a
+// reply of its full max_tokens, and every web search it may make with what
+// the search results add to the prompt. Priced at the long-prompt rate.
+function worstCost(params) {
+  const price = PRICES[params.model] || PRICES[SONNET];
+  let documents = 0;
+  const text = JSON.stringify([params.system, params.messages], (key, value) => {
+    if (key === "data" && typeof value === "string" && value.length > 10000) { documents++; return ""; }
+    return value;
+  });
+  const searches = (params.tools || []).reduce((n, tool) => n + (tool.max_uses || 0), 0);
+  const promptTokens = text.length / 3 + documents * 100000 + searches * 10000;
+  return searches * SEARCH_PRICE + (promptTokens * price.inputLong + (params.max_tokens || 16000) * price.outputLong) / 1e6;
+}
+
 // A day's spending limit, shared by every section running in parallel. Each
 // call first reserves its worst case (all its searches plus a large reply), so
 // sections running at once cannot overshoot together; the real cost replaces
@@ -124,9 +140,7 @@ class Budget {
   }
 
   async run(params, call) {
-    const searches = (params.tools || []).reduce((n, tool) => n + (tool.max_uses || 0), 0);
-    // A Sonnet call can read a long prompt and write a long answer.
-    const worst = searches * SEARCH_PRICE + (params.model === SONNET ? 0.5 : 0.03);
+    const worst = worstCost(params);
     if (this.spent + this.reserved + worst > this.limit) {
       throw new Error(`Daily budget of $${this.limit.toFixed(2)} reached ($${this.spent.toFixed(3)} spent).`);
     }
@@ -370,7 +384,7 @@ async function fillTldr(anthropic, section, env, history) {
     `Pick the ${section.items} stories that best fit this brief:\n${section.prompt}\n${READER}\n\n` +
     `Only pick from the newsletters below, use each story's own link (not sponsor, ` +
     `job or TLDR links), and do not pick anything already covered.` + historyNote(history) +
-    `\n\nNewsletters:\n${texts.join("\n\n").slice(0, 150000)}`, { model: SONNET, effort: "medium" });
+    `\n\nNewsletters:\n${texts.join("\n\n").slice(0, 150000)}`, { model: SONNET, effort: "medium", maxTokens: 8000 });
 
   // Tracker links (AlphaSignal's, TLDR's short links) are followed to the real
   // page, so the paper links there and the repeat check sees the real URL.
@@ -718,7 +732,7 @@ async function editIssue(anthropic, sections) {
     `- brief: the day in 30 seconds, for a morning when I read nothing else: five points of one sentence each ` +
     `(at most 20 words), most important first, covering the whole issue, not only the front page. Plain facts, ` +
     `no lead-ins.\n\n${listing}`,
-    { model: SONNET, effort: "medium" });
+    { model: SONNET, effort: "medium", maxTokens: 8000 });
 
   const key = (s, i) => `${s}:${i}`;
   const valid = (spot) => editable.some(({ section, items }) => section.id === spot.section && items[spot.item]);

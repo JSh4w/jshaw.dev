@@ -148,7 +148,10 @@ online; ↑ goes back to the contents. Links to digests, archives and briefing
 pages are never used. Web research prefers `PAPER_PREFERRED_SOURCES` (default
 BBC News, FT, Reuters, Guardian, AP, Bloomberg, Economist) when they cover a
 story; paywalled pages (the FT) get "Online ↗" only, since the scraper sees
-just the paywall. `/paper/linktest.pdf` prints a two-page test of both kinds
+just the paywall. In a browser, `/paper/latest` is always today's issue as a web page, where links to
+websites work (the tablet's PDF viewer may not open them). It has a Full screen
+button, and "Add to Home screen" gives an icon that opens it full screen.
+`/paper/linktest.pdf` prints a two-page test of both kinds
 of link (and puts it in the Drive folder) to check them on the tablet.
 
 **Cost.** Every Claude call is checked against `PAPER_DAILY_BUDGET_USD`
