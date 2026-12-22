@@ -181,6 +181,7 @@ export function projectsPage() {
       project.github && ext(project.github, "GitHub"),
       project.frontend && ext(project.frontend, "Frontend host"),
       project.backend && ext(project.backend, "Backend host"),
+      project.database && ext(project.database, "Database"),
       project.docs && ext(project.docs, "Docs")
     ].filter(Boolean).join("");
 
