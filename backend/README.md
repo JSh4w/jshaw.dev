@@ -30,8 +30,9 @@ code is written against web APIs (`fetch`, `crypto.subtle`).
 - `src/google.js` — the Google connection (Gmail and Drive, both
   read-only, plus writing the files it creates), reading recent mail, finding
   and downloading Drive files, and uploading PDFs. Setup steps are in the file.
-- `src/paper.js` — the morning paper: fills each section with Claude Haiku,
-  lays it out for the e-ink tablet, prints it to PDF and uploads it to Drive.
+- `src/paper.js` — the morning paper: fills each section with Claude (Haiku
+  for research and summaries, Sonnet for story picks, the editor and the C++
+  deep dive), lays it out for the e-ink tablet, prints it to PDF and uploads it to Drive.
 - `src/articles.js` — for the TLDR section: unwraps TLDR's tracking links and
   fetches an article's full text with Mozilla Readability (plain fetch, then
   Browser Rendering for script-built pages).
@@ -127,17 +128,36 @@ prints each article in full at the back), **newsletter** (emails matching the se
 SemiAnalysis, printed in full with a short summary), **companion** (reads today's
 "The Daily Jonty YYYY-MM-DD.pdf", saved to Drive by the 6:30 Claude scheduled
 task, and adds only what is useful and not already in this issue; it runs after
-the other sections so it knows what they covered). Each run is told the last week's
-headlines per section, so stories are not repeated and the C++ course moves on.
-The PDF links throughout: contents to sections and articles, headlines to the
-original pages, and ↑ back to the contents.
+the other sections so it knows what they covered; stories get their original
+links, found by web search when the PDF has none), **deepdive** (a long,
+single-column C++ lesson on one topic from the `cpp_syllabus` table, chosen by
+Sonnet from the next few by your notes and commits, printed at the very end).
+Each run is told the last week's headlines per section, so stories are not
+repeated and the courses move on.
+
+Once every section is filled, Sonnet **edits** the issue: it picks up to three
+stories for a front page (from any section), drops repeats and filler, and
+orders the sections by importance, and writes "The day in 30 seconds", five
+one-line points at the top of the front page. The build's next step stays first and the
+deep dive last. Sections with nothing to report are left out.
+
+The PDF links throughout: contents to sections, articles and the deep dive;
+every story ends with "Read here →" (its full text printed at the back) and
+"Online ↗" (the original page); each full article links back to its story and
+online; ↑ goes back to the contents. Links to digests, archives and briefing
+pages are never used. Web research prefers `PAPER_PREFERRED_SOURCES` (default
+BBC News, FT, Reuters, Guardian, AP, Bloomberg, Economist) when they cover a
+story; paywalled pages (the FT) get "Online ↗" only, since the scraper sees
+just the paywall. `/paper/linktest.pdf` prints a two-page test of both kinds
+of link (and puts it in the Drive folder) to check them on the tablet.
 
 **Cost.** Every Claude call is checked against `PAPER_DAILY_BUDGET_USD`
-(default $1.00, about 80p) before it is made, counting every run that day;
+(set to $2.00 in `wrangler.toml`) before it is made, counting every run that day;
 once reached, the remaining sections print "Daily budget reached" instead. A
-normal issue costs roughly $0.30: about $0.06 per web section, mostly its web
-searches at $0.01 each, and well under a cent for the email, TLDR and companion sections.
-Each issue's cost is shown on `/paper`. Prices are in `PRICE` in `src/paper.js`.
+normal issue should cost roughly $0.60–0.90: about $0.06 per web section, mostly its web
+searches at $0.01 each, $0.05–0.10 for each Sonnet story pick, the editor and
+the deep dive, and well under a cent for the email and companion sections.
+Each issue's cost is shown on `/paper`. Prices are in `PRICES` in `src/paper.js`.
 
 **Requests.** The Workers free plan stops a run after 50 outside requests. A
 run stays at about 30–40: Gmail messages are fetched in one batch request, every linked story's full

@@ -7,8 +7,8 @@ import { listCloudflare } from "./cloudflare.js";
 import { listSupabase } from "./supabase.js";
 import { listAzure, listAzureProjects } from "./azure.js";
 import { receiveNotes, notesStatus } from "./notes.js";
-import { connectGoogle, googleCallback, googleConnected } from "./google.js";
-import { runPaper, londonHour, printPdf, PAPER_NAME } from "./paper.js";
+import { connectGoogle, googleCallback, googleConnected, uploadPdf } from "./google.js";
+import { runPaper, londonHour, printPdf, linkTestHtml, PAPER_NAME } from "./paper.js";
 import { listTasks, addTask, completeTask } from "./todoist.js";
 import { readNotes } from "./obsidian.js";
 import { getGantt, saveGantt, MAX_LENGTH } from "./gantt.js";
@@ -134,13 +134,13 @@ async function paperRoutes(request, env, path) {
       return seeOther("/paper");
     }
 
-    const kind = ["email", "tldr", "companion", "course", "newsletter", "project", "reading"].includes(form.get("kind")) ? form.get("kind") : "web";
+    const kind = ["email", "tldr", "companion", "course", "newsletter", "project", "reading", "deepdive"].includes(form.get("kind")) ? form.get("kind") : "web";
     const fields = [
       Number(form.get("position")) || 0,
       kind,
       String(form.get("title") || "").trim().slice(0, 80) || "Untitled",
       String(form.get("prompt") || "").trim().slice(0, 2000),
-      Math.min(Math.max(Number(form.get("words")) || 150, 20), 1000),
+      Math.min(Math.max(Number(form.get("words")) || 150, 20), 4000),
       Math.min(Math.max(Number(form.get("items")) || 4, 1), 10),
       String(form.get("query") || "").trim().slice(0, 300),
       String(form.get("days") || "").trim().slice(0, 40)
@@ -159,6 +159,26 @@ async function paperRoutes(request, env, path) {
   if (date) {
     const issue = await env.DB.prepare("SELECT html FROM paper_issues WHERE date = ?").bind(date).first();
     if (issue?.html) return html(issue.html);
+  }
+
+  // A two-page PDF with one link inside the document and one to a website, to
+  // check on the tablet that both kinds work (in the Learning section too:
+  // it is also put in the paper's Drive folder, as "<paper> link test.pdf").
+  if (path === "/paper/linktest.pdf") {
+    const pdf = await printPdf(env, linkTestHtml(env));
+    let note = "";
+    if (env.PAPER_DRIVE_FOLDER && await googleConnected(env)) {
+      try {
+        await uploadPdf(env, env.PAPER_DRIVE_FOLDER, `${PAPER_NAME} link test.pdf`, pdf);
+      } catch (error) {
+        note = error.message;
+      }
+    }
+    return new Response(pdf, { headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="${PAPER_NAME} link test.pdf"`,
+      ...(note ? { "X-Drive-Upload-Error": note.slice(0, 200) } : {})
+    } });
   }
 
   // The PDF, printed when asked for. /paper/latest.pdf is the newest issue, so

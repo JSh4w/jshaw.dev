@@ -329,6 +329,7 @@ export function paperPage({ sections, issues, google, notes, message, budget }) 
     <option value="companion"${kind === "companion" ? " selected" : ""}>Daily Jonty PDF</option>
     <option value="project"${kind === "project" ? " selected" : ""}>Project (Obsidian notes + GitHub commits)</option>
     <option value="reading"${kind === "reading" ? " selected" : ""}>Paper of the week (reading list)</option>
+    <option value="deepdive"${kind === "deepdive" ? " selected" : ""}>C++ deep dive (syllabus, printed last)</option>
   </select>`;
 
   const sectionForm = (section) => `
@@ -337,7 +338,7 @@ export function paperPage({ sections, issues, google, notes, message, budget }) 
       <input name="title" value="${escapeHtml(section?.title || "")}" placeholder="Section title" required>
       ${kindSelect(section?.kind || "web")}
       <input name="items" type="number" min="1" max="10" value="${section?.items || 4}" title="Max items">
-      <input name="words" type="number" min="20" max="1000" value="${section?.words || 150}" title="Max words">
+      <input name="words" type="number" min="20" max="4000" value="${section?.words || 150}" title="Max words">
       <input name="query" value="${escapeHtml(section?.query || "")}" placeholder="Gmail search (TLDR and newsletter sections), e.g. from:alphasignal newer_than:3d">
       <input name="days" value="${escapeHtml(section?.days || "")}" placeholder="Days it runs, e.g. Mon or Sat,Sun (empty = every day)">
       <textarea name="prompt" placeholder="What should this section cover?" required>${escapeHtml(section?.prompt || "")}</textarea>
