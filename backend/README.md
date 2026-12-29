@@ -51,7 +51,7 @@ code is written against web APIs (`fetch`, `crypto.subtle`).
 | `/hosting/<provider>` | One provider's rows, read live from its API. Cached in the browser for a minute. |
 | `/azure` | Azure spend this month and last, and each resource group with its resource count and cost. |
 | `/azure/projects` | The rows for that page, read live from Azure. Cached in the browser for ten minutes. |
-| `/paper` | The morning paper: edit sections, run now, past issues. |
+| `/paper` | The morning paper: links to the latest issue, font size, edit sections, run now, past issues. |
 | `/paper/issues/<date>` | One issue as HTML; add `.pdf` for the PDF. |
 | `/paper/latest.pdf` | The newest issue as a PDF. Bookmark this on the tablet. |
 | `/connect/google` | Connects Google; `/auth/google/callback` is where it returns. |
@@ -149,7 +149,8 @@ pages are never used. Web research prefers `PAPER_PREFERRED_SOURCES` (default
 BBC News, FT, Reuters, Guardian, AP, Bloomberg, Economist) when they cover a
 story; paywalled pages (the FT) get "Online ↗" only, since the scraper sees
 just the paywall. In a browser, `/paper/latest` is always today's issue as a web page, where links to
-websites work (the tablet's PDF viewer may not open them). It has a Full screen
+websites work (the tablet's PDF viewer may not open them). It shows the
+PDF's pages one at a time, fitted to the screen, turned with the Previous and Next buttons or the arrow keys. It has a Full screen
 button, and "Add to Home screen" gives an icon that opens it full screen.
 `/paper/linktest.pdf` prints a two-page test of both kinds
 of link (and puts it in the Drive folder) to check them on the tablet.
