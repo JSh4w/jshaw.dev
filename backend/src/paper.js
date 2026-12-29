@@ -895,6 +895,20 @@ function bodyPoints(value) {
 const scaleStyle = (html, factor) => html.replace(/<style>[\s\S]*?<\/style>/, (css) =>
   css.replace(/(\d+(?:\.\d+)?)pt\b/g, (_, n) => `${+(Number(n) * factor).toFixed(2)}pt`));
 
+// The body text size in points: the one set on the paper's page, else
+// PAPER_FONT_SIZE. (The catch: the table may not be migrated yet.)
+export async function fontPoints(env) {
+  const row = await env.DB.prepare("SELECT value FROM paper_settings WHERE name = 'font_size'").first().catch(() => null);
+  return bodyPoints(row?.value || env.PAPER_FONT_SIZE);
+}
+
+// Sets a stored issue in another body text size, so a change applies to
+// issues already made. Its present size is read from its stylesheet.
+export function resizeIssue(html, points) {
+  const present = Number(html.match(/\n\s*body \{[^}]*?font: (\d+(?:\.\d+)?)pt/)?.[1]);
+  return present && present !== points ? scaleStyle(html, points / present) : html;
+}
+
 const FONTS = "https://fonts.googleapis.com/css2?family=UnifrakturMaguntia" +
   "&family=Newsreader:ital,opsz,wght@0,6..72,400..800;1,6..72,400..800" +
   "&family=JetBrains+Mono:wght@400;700&display=swap";
@@ -1286,7 +1300,7 @@ export async function runPaper(env, { force = false } = {}) {
     env.requests.floor = reserve;
     await addArticles(env, sections, reserve);
     await addImages(env, sections, reserve);
-    const html = renderPaper(env, date, sections);
+    const html = resizeIssue(renderPaper(env, date, sections), await fontPoints(env));
     // What each template section printed, for the repeat check: front-page
     // stories count under the section they came from.
     const printed = new Map();

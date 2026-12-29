@@ -8,7 +8,8 @@ import { listSupabase } from "./supabase.js";
 import { listAzure, listAzureProjects } from "./azure.js";
 import { receiveNotes, notesStatus } from "./notes.js";
 import { connectGoogle, googleCallback, googleConnected, uploadPdf } from "./google.js";
-import { runPaper, londonHour, printPdf, linkTestHtml, PAPER_NAME } from "./paper.js";
+import { runPaper, londonHour, printPdf, linkTestHtml, fontPoints, resizeIssue, PAPER_NAME } from "./paper.js";
+import { forScreen } from "./screen.js";
 import { listTasks, addTask, completeTask } from "./todoist.js";
 import { readNotes } from "./obsidian.js";
 import { getGantt, saveGantt, MAX_LENGTH } from "./gantt.js";
@@ -40,61 +41,6 @@ const PAPER_MANIFEST = {
 const PAPER_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#000"/>` +
   `<text x="256" y="350" font-family="Georgia, 'Times New Roman', serif" font-size="300" font-weight="700" fill="#fff" text-anchor="middle">DS</text></svg>`;
 
-// What an issue page gets when read on screen rather than printed: the
-// home-screen manifest, a full-screen button (hidden in print, once full
-// screen, and when opened from the home-screen icon, which is full screen
-// already), and scaling: the page is laid out at the PDF's page width
-// (PAPER_WIDTH, with the PDF's margins) and zoomed to the screen's width, so
-// on the tablet it looks like the PDF filling the screen, not a phone column.
-// Links to websites open in a new tab.
-// Added as the page is served, so older issues get it too and the stored
-// page, which is also what the PDF is printed from, stays as it is.
-function forScreen(page, env) {
-  const width = env.PAPER_WIDTH || "125mm";
-  const head = `<link rel="manifest" href="/paper/manifest.webmanifest" crossorigin="use-credentials">
-<meta name="theme-color" content="#000000">
-<style>
-  #fullscreen { position: fixed; top: 8px; right: 8px; z-index: 10; font: 600 15px/1 Georgia, serif;
-                padding: 9px 12px; background: #fff; color: #000; border: 2px solid #000; border-radius: 4px; }
-  @media print { #fullscreen { display: none; } }
-  @media (display-mode: fullscreen) { #fullscreen { display: none; } }
-  @media screen {
-    html, body { margin: 0; padding: 0; max-width: none; overflow-x: hidden; }
-    #page { width: ${width}; padding: 6mm 6mm 7mm; }
-  }
-</style>`;
-  const button = `<button id="fullscreen" type="button" hidden>Full screen</button>
-<script>
-  (() => {
-    const button = document.getElementById("fullscreen");
-    const root = document.documentElement;
-    if (!root.requestFullscreen) return;
-    const update = () => { button.hidden = !!document.fullscreenElement; };
-    button.addEventListener("click", () => root.requestFullscreen({ navigationUI: "hide" }).catch(() => {}));
-    document.addEventListener("fullscreenchange", update);
-    update();
-  })();
-  // Zoom the page so its width is the screen's width, now and whenever the
-  // screen changes (rotation, entering or leaving full screen).
-  (() => {
-    const page = document.getElementById("page");
-    const fit = () => {
-      page.style.zoom = 1;
-      page.style.zoom = document.documentElement.clientWidth / page.offsetWidth;
-    };
-    addEventListener("resize", fit);
-    document.addEventListener("fullscreenchange", () => setTimeout(fit, 50));
-    document.fonts?.ready.then(fit);
-    fit();
-  })();
-</script>`;
-  // Links to websites open in a new tab, so the paper stays where you were;
-  // links within the issue (contents, "Read here", back to the story) do not.
-  return page.replace(/<a href="(https?:\/\/[^"]+)"/g, `<a href="$1" target="_blank" rel="noopener"`)
-    .replace("</head>", `${head}\n</head>`)
-    .replace(/<body([^>]*)>/, `<body$1><div id="page">`)
-    .replace("</body>", `</div>\n${button}\n</body>`);
-}
 const seeOther = (location) => new Response(null, { status: 303, headers: { Location: location } });
 
 export default {
@@ -176,15 +122,17 @@ async function paperRoutes(request, env, path) {
   const post = request.method === "POST";
 
   if (path === "/paper" && !post) {
-    const [{ results: sections }, { results: issues }, google, notes] = await Promise.all([
+    const [{ results: sections }, { results: issues }, google, notes, fontSize, drive] = await Promise.all([
       env.DB.prepare("SELECT * FROM paper_sections ORDER BY position, id").all(),
       env.DB.prepare(`SELECT date, status, drive_id, error, cost_usd, html IS NOT NULL AS has_html
         FROM paper_issues ORDER BY date DESC LIMIT 30`).all(),
       googleConnected(env),
-      notesStatus(env).catch(() => null)
+      notesStatus(env).catch(() => null),
+      fontPoints(env),
+      env.DB.prepare("SELECT date, drive_id FROM paper_issues WHERE drive_id IS NOT NULL ORDER BY date DESC LIMIT 1").first()
     ]);
     const message = new URL(request.url).searchParams.get("message");
-    return paperPage({ sections, issues, google, notes, message, budget: env.PAPER_DAILY_BUDGET_USD || "1" });
+    return paperPage({ sections, issues, google, notes, message, fontSize, drive, budget: env.PAPER_DAILY_BUDGET_USD || "1" });
   }
 
   if (path === "/paper/run" && post) {
@@ -195,6 +143,14 @@ async function paperRoutes(request, env, path) {
     } catch (error) {
       return seeOther("/paper?message=" + encodeURIComponent("Run failed: " + error.message));
     }
+  }
+
+  if (path === "/paper/font" && post) {
+    const size = Number((await request.formData()).get("size"));
+    if (!(size >= 4 && size <= 14)) return seeOther("/paper?message=" + encodeURIComponent("The font size must be from 4 to 14 pt."));
+    await env.DB.prepare(`INSERT INTO paper_settings (name, value) VALUES ('font_size', ?1)
+      ON CONFLICT(name) DO UPDATE SET value = ?1`).bind(String(size)).run();
+    return seeOther("/paper?message=" + encodeURIComponent(`Font size set to ${size} pt.`));
   }
 
   const sectionId = path.match(/^\/paper\/sections\/(\d+|new)$/)?.[1];
@@ -234,7 +190,7 @@ async function paperRoutes(request, env, path) {
     const issue = date === "latest"
       ? await env.DB.prepare("SELECT html FROM paper_issues WHERE html IS NOT NULL ORDER BY date DESC LIMIT 1").first()
       : await env.DB.prepare("SELECT html FROM paper_issues WHERE date = ?").bind(date).first();
-    if (issue?.html) return html(forScreen(issue.html, env));
+    if (issue?.html) return html(forScreen(resizeIssue(issue.html, await fontPoints(env)), env));
   }
   if (path === "/paper/manifest.webmanifest") {
     return new Response(JSON.stringify(PAPER_MANIFEST), { headers: { "Content-Type": "application/manifest+json" } });
@@ -271,7 +227,7 @@ async function paperRoutes(request, env, path) {
       ? await env.DB.prepare("SELECT date, html FROM paper_issues WHERE html IS NOT NULL ORDER BY date DESC LIMIT 1").first()
       : await env.DB.prepare("SELECT date, html FROM paper_issues WHERE date = ?").bind(pdfDate).first();
     if (issue?.html) {
-      return new Response(await printPdf(env, issue.html), {
+      return new Response(await printPdf(env, resizeIssue(issue.html, await fontPoints(env))), {
         headers: {
           "Content-Type": "application/pdf",
           "Content-Disposition": `inline; filename="${PAPER_NAME} ${issue.date}.pdf"`,

@@ -319,7 +319,7 @@ function formatDate(value) {
 
 // The morning paper: connection status, the template's sections (each its own
 // form), a "Run now" button, and past issues. Plain HTML forms, no script.
-export function paperPage({ sections, issues, google, notes, message, budget }) {
+export function paperPage({ sections, issues, google, notes, message, budget, fontSize, drive }) {
   const kindSelect = (kind) => `<select name="kind">
     <option value="web"${kind === "web" ? " selected" : ""}>Web</option>
     <option value="email"${kind === "email" ? " selected" : ""}>Email</option>
@@ -361,7 +361,12 @@ export function paperPage({ sections, issues, google, notes, message, budget }) 
   return page("Paper", "/paper", `
     <h1>The Daily Shaw</h1>
     ${message ? `<p><span class="name">${escapeHtml(message)}</span></p>` : ""}
-    <p class="muted">Built at 07:00 London time. Today's PDF is always at <a href="/paper/latest.pdf">/paper/latest.pdf</a>.
+    ${issues.length ? `<ul class="rows">
+      <li><a class="name" href="/paper/latest">Read the latest issue</a></li>
+      ${drive ? `<li>${ext(`https://drive.google.com/file/d/${drive.drive_id}/view`, `Latest PDF in Google Drive (${drive.date})`)}</li>` : ""}
+      <li><a href="/paper/latest.pdf">Latest PDF, printed now</a></li>
+    </ul>` : ""}
+    <p class="muted">Built at 07:00 London time.
       Claude usage is capped at $${escapeHtml(budget)} a day.
       Web sections are researched by Claude Haiku with web search; email sections summarise the last day of Gmail;
       TLDR sections pick stories from link-digest newsletters matching their Gmail search (TLDR, AlphaSignal);
@@ -378,6 +383,11 @@ export function paperPage({ sections, issues, google, notes, message, budget }) 
       <button class="primary">Run now</button>
       <span class="muted">Rebuilds today's issue and uploads it. Takes a minute or two.</span>
     </form>
+    <div style="margin: 1rem 0 1.5rem"><form method="post" action="/paper/font" class="inline">
+      <label>Font size <input name="size" type="number" min="4" max="14" step="0.1" value="${+fontSize.toFixed(2)}" required> pt</label>
+      <button>Save</button>
+      <span class="muted">Body text; headlines scale with it. Applies to every issue here at once, and to new PDFs in Drive.</span>
+    </form></div>
     <h2>Sections</h2>
     ${sections.map(sectionForm).join("")}
     ${sectionForm(null)}
